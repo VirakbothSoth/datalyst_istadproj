@@ -1,0 +1,9 @@
+openai
+pandas
+numpy
+scikit-learn
+matplotlib
+pydantic
+python-dotenv
+streamlit
+pytest
