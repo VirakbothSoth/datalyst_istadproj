@@ -1,0 +1,72 @@
+[
+  {
+    "question": "How many rows are in the dataset?",
+    "expected_tool": "describe_dataset",
+    "expected_answer_contains": "50"
+  },
+  {
+    "question": "What is the total quantity sold in the North region?",
+    "expected_tool": "query_data",
+    "expected_answer_contains": "81"
+  },
+  {
+    "question": "What is the mean price across the whole dataset?",
+    "expected_tool": "query_data",
+    "expected_answer_contains": "128.10"
+  },
+  {
+    "question": "What is the highest price in the West region?",
+    "expected_tool": "query_data",
+    "expected_answer_contains": 379
+  },
+  {
+    "question": "What is the most recent row?",
+    "expected_tool": "get_rows",
+    "expected_answer_contains": "2025-02-19"
+  },
+  {
+    "question": "Show me the 3 most expensive orders",
+    "expected_tool": "get_rows",
+    "expected_answer_contains": 379
+  },
+  {
+    "question": "How many customers in the dataset have churned?",
+    "expected_tool": "query_data",
+    "expected_answer_contains": "16"
+  },
+  {
+    "question": "What is the total quantity for each region?",
+    "expected_tool": "query_data",
+    "expected_answer_contains": "South"
+  },
+  {
+    "question": "What is the average price for each category?",
+    "expected_tool": "query_data",
+    "expected_answer_contains": "296.50"
+  },
+  {
+    "question": "Create a bar chart of average price by region.",
+    "expected_tool": "plot_chart",
+    "expected_answer_contains": "outputs"
+  },
+  {
+    "question": "Train a classification model to predict customer_churned.",
+    "expected_tool": "train_model",
+    "expected_answer_contains": "accuracy"
+  },
+  {
+    "question": "Train a regression model to predict price.",
+    "expected_tool": "train_model",
+    "expected_answer_contains": "mae"
+  },
+  {
+    "question": "What does R-squared mean?",
+    "expected_tool": null,
+    "expected_answer_contains": "R-squared"
+  },
+  {
+    "question": "What does precision measure?",
+    "expected_tool": null,
+    "expected_answer_contains": "precision"
+  }
+]
