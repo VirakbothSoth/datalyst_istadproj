@@ -51,6 +51,7 @@ def test_agent_runs_tool_then_returns_final_answer(monkeypatch):
 
     monkeypatch.setattr(agent, "call_llm", fake_call_llm)
     monkeypatch.setattr(agent, "get_last_model", lambda: "gemini-primary")
+    monkeypatch.setattr(agent, "get_last_provider", lambda: "gemini")
 
     df = pd.DataFrame(
         {"price": [10.0, 20.0], "region": ["North", "South"]}
@@ -63,6 +64,7 @@ def test_agent_runs_tool_then_returns_final_answer(monkeypatch):
 
     assert result.final_answer == "The dataset has 50 rows."
     assert result.rounds_used == 2
+    assert result.provider == "gemini"
     assert result.model == "gemini-primary"
     assert result.tool_calls[0]["name"] == "describe_dataset"
     assert seen_messages[0][0]["content"].startswith(agent.SYSTEM_PROMPT)
@@ -71,6 +73,7 @@ def test_agent_runs_tool_then_returns_final_answer(monkeypatch):
     assert seen_messages[0][1]["content"] == "Earlier question"
     assert seen_messages[1][-1]["role"] == "tool"
     assert seen_messages[1][-1]["tool_call_id"] == "call_1"
+    assert seen_messages[1][-2]["content"] == ""
     assert seen_messages[1][-2]["tool_calls"][0]["extra_content"] == {
         "google": {
             "thought_signature": "signature-value"
@@ -94,6 +97,7 @@ def test_agent_returns_tool_error_to_llm(monkeypatch):
 
     monkeypatch.setattr(agent, "call_llm", fake_call_llm)
     monkeypatch.setattr(agent, "get_last_model", lambda: "gemini-primary")
+    monkeypatch.setattr(agent, "get_last_provider", lambda: "gemini")
 
     df = pd.DataFrame({"price": [10.0, 20.0]})
     result = agent.run_agent("Calculate the median", df)
@@ -104,6 +108,40 @@ def test_agent_returns_tool_error_to_llm(monkeypatch):
     assert "operation" in seen_messages[1][-1]["content"]
 
 
+def test_agent_accepts_groq_style_tool_message(monkeypatch):
+    responses = [
+        tool_call_message(
+            name="query_data",
+            arguments='{"column":"price","operation":"mean"}',
+        ),
+        final_message("The average price is 15."),
+    ]
+    seen_provider = []
+
+    def fake_call_llm(messages, tools, preferred_provider=None):
+        seen_provider.append(preferred_provider)
+        return responses.pop(0)
+
+    monkeypatch.setattr(agent, "call_llm", fake_call_llm)
+    monkeypatch.setattr(agent, "get_last_model", lambda: "groq-model")
+    monkeypatch.setattr(agent, "get_last_provider", lambda: "groq")
+
+    result = agent.run_agent(
+        "What is the average price?",
+        pd.DataFrame({"price": [10.0, 20.0]}),
+        preferred_provider="groq",
+    )
+
+    assert result.final_answer == "The average price is 15."
+    assert result.provider == "groq"
+    assert result.model == "groq-model"
+    assert result.tool_calls[0]["arguments"] == {
+        "column": "price",
+        "operation": "mean",
+    }
+    assert seen_provider == ["groq", "groq"]
+
+
 def test_agent_stops_at_iteration_limit(monkeypatch):
     monkeypatch.setattr(agent.config, "MAX_AGENT_ITERATIONS", 2)
     monkeypatch.setattr(
@@ -112,6 +150,7 @@ def test_agent_stops_at_iteration_limit(monkeypatch):
         lambda messages, tools: tool_call_message(),
     )
     monkeypatch.setattr(agent, "get_last_model", lambda: "gemini-primary")
+    monkeypatch.setattr(agent, "get_last_provider", lambda: "gemini")
 
     df = pd.DataFrame({"price": [10.0, 20.0]})
     result = agent.run_agent("Keep calling tools", df)
@@ -141,6 +180,7 @@ def test_agent_collects_chart_paths(monkeypatch):
         "get_last_model",
         lambda: "gemini-primary",
     )
+    monkeypatch.setattr(agent, "get_last_provider", lambda: "gemini")
     monkeypatch.setattr(
         agent,
         "plot_chart",

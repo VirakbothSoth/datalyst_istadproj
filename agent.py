@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pydantic import ValidationError
 
 import config
-from llm import call_llm, get_last_model
+from llm import call_llm, get_last_model, get_last_provider
 from prompts import SYSTEM_PROMPT
 from schemas import (
     DescribeDatasetArgs,
@@ -35,6 +35,7 @@ class AgentResult:
     final_answer: str
     tool_calls: list[dict]
     rounds_used: int
+    provider: str | None
     model: str | None
     chart_paths: list[str]
 
@@ -81,7 +82,7 @@ def _assistant_message(message):
 
     result = {
         "role": "assistant",
-        "content": message.content,
+        "content": message.content or "",
     }
     if tool_calls:
         result["tool_calls"] = tool_calls
@@ -112,7 +113,7 @@ def _run_tool(context, name, arguments):
     raise ValueError(f"Unknown tool: {name}")
 
 
-def run_agent(question, df, history=None):
+def run_agent(question, df, history=None, preferred_provider=None):
     """Run the tool-calling loop and return its final result."""
     context = DataContext(df)
     schema_summary = build_schema_summary(df)
@@ -129,7 +130,14 @@ def run_agent(question, df, history=None):
     chart_paths = []
 
     for round_number in range(1, config.MAX_AGENT_ITERATIONS + 1):
-        response_message = call_llm(messages, tools=TOOL_SCHEMAS)
+        if preferred_provider is None:
+            response_message = call_llm(messages, tools=TOOL_SCHEMAS)
+        else:
+            response_message = call_llm(
+                messages,
+                tools=TOOL_SCHEMAS,
+                preferred_provider=preferred_provider,
+            )
         tool_calls = response_message.tool_calls or []
 
         if not tool_calls:
@@ -137,6 +145,7 @@ def run_agent(question, df, history=None):
                 final_answer=response_message.content or "",
                 tool_calls=tool_calls_made,
                 rounds_used=round_number,
+                provider=get_last_provider(),
                 model=get_last_model(),
                 chart_paths=chart_paths,
             )
@@ -192,6 +201,7 @@ def run_agent(question, df, history=None):
         ),
         tool_calls=tool_calls_made,
         rounds_used=config.MAX_AGENT_ITERATIONS,
+        provider=get_last_provider(),
         model=get_last_model(),
         chart_paths=chart_paths,
     )

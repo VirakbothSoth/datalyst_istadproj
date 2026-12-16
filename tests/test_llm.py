@@ -14,7 +14,7 @@ class StatusError(Exception):
 
 class FakeCompletions:
     def __init__(self, outcomes):
-        self.outcomes = outcomes
+        self.outcomes = list(outcomes)
         self.calls = []
 
     def create(self, **kwargs):
@@ -25,150 +25,287 @@ class FakeCompletions:
         return outcome
 
 
-def make_client(completions):
-    return SimpleNamespace(
-        chat=SimpleNamespace(completions=completions)
-    )
-
-
 def make_response(message):
-    return SimpleNamespace(
-        choices=[SimpleNamespace(message=message)]
-    )
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
 
-def configure_models(monkeypatch):
+def configure(monkeypatch, groq_key="groq-key"):
     monkeypatch.setattr(llm.config, "GEMINI_API_KEY", "gemini-key")
     monkeypatch.setattr(llm.config, "GEMINI_BASE_URL", "gemini-url")
     monkeypatch.setattr(llm.config, "GEMINI_MODEL", "gemini-primary")
+    monkeypatch.setattr(llm.config, "GEMINI_FALLBACK_MODEL", "gemini-fallback")
+    monkeypatch.setattr(llm.config, "GROQ_API_KEY", groq_key)
+    monkeypatch.setattr(llm.config, "GROQ_MODEL", "groq-model")
+    monkeypatch.setattr(llm.config, "GROQ_BASE_URL", "groq-url")
     monkeypatch.setattr(
         llm.config,
-        "GEMINI_FALLBACK_MODEL",
-        "gemini-fallback",
+        "PROVIDER_ORDER",
+        "gemini:primary,gemini:fallback,groq",
     )
     monkeypatch.setattr(llm.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(llm, "APIStatusError", StatusError)
 
 
-def test_fallback_retries_primary_then_uses_second_model(monkeypatch):
-    configure_models(monkeypatch)
+def fake_client_factory(monkeypatch, by_key):
+    settings = []
 
-    completions = FakeCompletions(
-        [
-            StatusError(429),
-            StatusError(500),
-            make_response(
-                SimpleNamespace(content="fallback answer")
+    def create_client(**kwargs):
+        settings.append(kwargs)
+        return by_key[kwargs["api_key"]]
+
+    monkeypatch.setattr(llm, "OpenAI", create_client)
+    return settings
+
+
+def test_gemini_primary_succeeds(monkeypatch):
+    configure(monkeypatch)
+    message = SimpleNamespace(content="primary answer")
+    gemini = FakeCompletions([make_response(message)])
+    groq = FakeCompletions([])
+    settings = fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
             ),
-        ]
-    )
-    client = make_client(completions)
-    monkeypatch.setattr(
-        llm,
-        "OpenAI",
-        lambda api_key, base_url: client,
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=groq)
+            ),
+        },
     )
 
-    tools = [{"type": "function", "function": {"name": "describe"}}]
-    message = llm.call_llm(
-        [{"role": "user", "content": "Describe the data"}],
-        tools=tools,
+    assert llm.call_llm([{"role": "user", "content": "Answer"}]) is message
+    assert llm.get_last_provider() == "gemini"
+    assert llm.get_last_model() == "gemini-primary"
+    assert [call["model"] for call in gemini.calls] == ["gemini-primary"]
+    assert settings[0]["timeout"] == 30
+    assert settings[0]["max_retries"] == 0
+
+
+def test_gemini_primary_429_then_fallback_succeeds(monkeypatch):
+    configure(monkeypatch)
+    gemini = FakeCompletions(
+        [StatusError(429), StatusError(429), make_response(
+            SimpleNamespace(content="fallback answer")
+        )]
     )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=FakeCompletions([]))
+            ),
+        },
+    )
+
+    message = llm.call_llm([{"role": "user", "content": "Answer"}])
 
     assert message.content == "fallback answer"
-    assert [call["model"] for call in completions.calls] == [
+    assert [call["model"] for call in gemini.calls] == [
         "gemini-primary",
         "gemini-primary",
         "gemini-fallback",
     ]
-    assert completions.calls[-1]["tools"] == tools
+    assert llm.get_last_provider() == "gemini"
     assert llm.get_last_model() == "gemini-fallback"
 
 
-def test_primary_model_is_used(monkeypatch):
-    configure_models(monkeypatch)
-
-    primary_message = SimpleNamespace(content="primary answer")
-    completions = FakeCompletions([make_response(primary_message)])
-    client = make_client(completions)
-    client_settings = []
-
-    def fake_openai(api_key, base_url):
-        client_settings.append((api_key, base_url))
-        return client
-
-    monkeypatch.setattr(
-        llm,
-        "OpenAI",
-        fake_openai,
+def test_groq_succeeds_after_both_gemini_attempts_fail(monkeypatch):
+    configure(monkeypatch)
+    gemini = FakeCompletions(
+        [StatusError(429), StatusError(429), StatusError(500), StatusError(500)]
+    )
+    groq = FakeCompletions(
+        [make_response(SimpleNamespace(content="Groq answer"))]
+    )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=groq)
+            ),
+        },
     )
 
-    message = llm.call_llm(
-        [{"role": "user", "content": "Answer"}]
+    message = llm.call_llm([{"role": "user", "content": "Answer"}])
+
+    assert message.content == "Groq answer"
+    assert len(gemini.calls) == 4
+    assert groq.calls[0]["model"] == "groq-model"
+    assert llm.get_last_provider() == "groq"
+
+
+def test_missing_groq_key_is_skipped(monkeypatch, caplog):
+    configure(monkeypatch, groq_key="")
+    gemini = FakeCompletions(
+        [make_response(SimpleNamespace(content="Gemini answer"))]
+    )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            )
+        },
     )
 
-    assert message is primary_message
-    assert len(completions.calls) == 1
-    assert completions.calls[0]["model"] == "gemini-primary"
-    assert client_settings == [("gemini-key", "gemini-url")]
-    assert llm.get_last_model() == "gemini-primary"
+    with caplog.at_level("WARNING", logger="llm"):
+        llm.call_llm([{"role": "user", "content": "Answer"}])
+
+    assert "Skipping groq:groq because API key is missing" in caplog.text
+    assert len(gemini.calls) == 1
 
 
-def test_both_models_fail_with_clear_error(monkeypatch, caplog):
-    configure_models(monkeypatch)
-
-    completions = FakeCompletions(
+def test_all_attempts_fail_with_details_without_keys(monkeypatch):
+    configure(monkeypatch)
+    gemini = FakeCompletions(
         [
-            StatusError(500),
-            StatusError(503),
-            StatusError(429, "x" * 600),
+            StatusError(429, "x" * 400),
+            StatusError(429, "primary retry"),
+            StatusError(401, "unauthorized"),
         ]
     )
-    client = make_client(completions)
-    monkeypatch.setattr(
-        llm,
-        "OpenAI",
-        lambda api_key, base_url: client,
+    groq = FakeCompletions(
+        [StatusError(429, "groq busy"), StatusError(429, "groq busy")]
+    )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=groq)
+            ),
+        },
     )
 
-    with caplog.at_level("ERROR", logger="llm"):
-        with pytest.raises(
-            llm.LLMProviderError,
-            match="Both Gemini models failed",
-        ) as caught:
-            llm.call_llm(
-                [{"role": "user", "content": "Answer"}]
-            )
+    with pytest.raises(llm.LLMProviderError) as caught:
+        llm.call_llm([{"role": "user", "content": "Answer"}])
 
-    assert [call["model"] for call in completions.calls] == [
-        "gemini-primary",
+    text = str(caught.value)
+    assert "provider=gemini, model=gemini-primary, status_code=429" in text
+    assert "provider=gemini, model=gemini-fallback, status_code=401" in text
+    assert "provider=groq, model=groq-model, status_code=429" in text
+    assert "x" * 300 in text
+    assert "x" * 301 not in text
+    assert "gemini-key" not in text
+    assert "groq-key" not in text
+    assert llm.get_last_provider() is None
+
+
+def test_400_is_not_retried(monkeypatch):
+    configure(monkeypatch)
+    gemini = FakeCompletions(
+        [
+            StatusError(400, "invalid request"),
+            make_response(SimpleNamespace(content="fallback answer")),
+        ]
+    )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=FakeCompletions([]))
+            ),
+        },
+    )
+
+    message = llm.call_llm([{"role": "user", "content": "Answer"}])
+
+    assert message.content == "fallback answer"
+    assert [call["model"] for call in gemini.calls] == [
         "gemini-primary",
         "gemini-fallback",
     ]
-    assert llm.get_last_model() is None
-    assert "model=gemini-primary" in str(caught.value)
-    assert "status_code=500" in str(caught.value)
-    assert "response_text=status response" in str(caught.value)
-    assert "model=gemini-fallback" in str(caught.value)
-    assert "status_code=429" in str(caught.value)
-    assert "response_text=" + ("x" * 500) in str(caught.value)
-    assert "x" * 501 not in str(caught.value)
-    assert caplog.text.count("APIStatusError") == 3
+
+
+def test_timeout_is_retried_once(monkeypatch):
+    configure(monkeypatch)
+    timeout_error = llm.APITimeoutError.__new__(llm.APITimeoutError)
+    Exception.__init__(timeout_error, "timed out")
+    gemini = FakeCompletions(
+        [
+            timeout_error,
+            make_response(SimpleNamespace(content="recovered")),
+        ]
+    )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=FakeCompletions([]))
+            ),
+        },
+    )
+
+    message = llm.call_llm([{"role": "user", "content": "Answer"}])
+
+    assert message.content == "recovered"
+    assert len(gemini.calls) == 2
+
+
+def test_preferred_provider_is_tried_first(monkeypatch):
+    configure(monkeypatch)
+    gemini = FakeCompletions(
+        [make_response(SimpleNamespace(content="Gemini answer"))]
+    )
+    groq = FakeCompletions(
+        [make_response(SimpleNamespace(content="Groq answer"))]
+    )
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=groq)
+            ),
+        },
+    )
+
+    message = llm.call_llm(
+        [{"role": "user", "content": "Answer"}],
+        preferred_provider="groq",
+    )
+
+    assert message.content == "Groq answer"
+    assert len(groq.calls) == 1
+    assert not gemini.calls
 
 
 def test_debug_logs_messages_and_tool_schemas(monkeypatch, caplog):
-    configure_models(monkeypatch)
-    primary_message = SimpleNamespace(content="primary answer")
-    completions = FakeCompletions([make_response(primary_message)])
-    client = make_client(completions)
-    monkeypatch.setattr(
-        llm,
-        "OpenAI",
-        lambda api_key, base_url: client,
+    configure(monkeypatch)
+    gemini = FakeCompletions(
+        [make_response(SimpleNamespace(content="answer"))]
     )
-
+    fake_client_factory(
+        monkeypatch,
+        {
+            "gemini-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=gemini)
+            ),
+            "groq-key": SimpleNamespace(
+                chat=SimpleNamespace(completions=FakeCompletions([]))
+            ),
+        },
+    )
     tools = [{"type": "function", "function": {"name": "describe"}}]
     messages = [{"role": "user", "content": "Describe"}]
+
     with caplog.at_level("DEBUG", logger="llm"):
         llm.call_llm(messages, tools=tools)
 

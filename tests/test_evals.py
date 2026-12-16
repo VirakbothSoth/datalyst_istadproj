@@ -20,6 +20,7 @@ def test_evaluate_case_compares_actual_outputs(monkeypatch):
         final_answer="The total quantity is 81.",
         tool_calls=[{"name": "query_data"}],
         rounds_used=2,
+        provider="gemini",
         model="gemini-primary",
     )
     monkeypatch.setattr(run_evals, "run_agent", lambda *_args: result)
@@ -36,6 +37,7 @@ def test_evaluate_case_compares_actual_outputs(monkeypatch):
     assert evaluated["expected_tool_called"] is True
     assert evaluated["answer_contains_expected"] is True
     assert evaluated["rounds_used"] == 2
+    assert evaluated["provider"] == "gemini"
     assert evaluated["model"] == "gemini-primary"
 
 
@@ -59,7 +61,7 @@ def test_evaluate_case_records_errors(monkeypatch):
     assert evaluated["answer_contains_expected"] is False
 
 
-def test_main_accepts_model_option(monkeypatch):
+def test_main_accepts_provider_option(monkeypatch):
     evaluation = {
         "model": "gemini-test",
         "cases_run": 1,
@@ -68,9 +70,10 @@ def test_main_accepts_model_option(monkeypatch):
     }
     captured = {}
 
-    def fake_run_evaluation(model, limit):
+    def fake_run_evaluation(model, limit, provider):
         captured["model"] = model
         captured["limit"] = limit
+        captured["provider"] = provider
         return evaluation
 
     monkeypatch.setattr(
@@ -89,6 +92,6 @@ def test_main_accepts_model_option(monkeypatch):
         lambda _evaluation: "result.json",
     )
 
-    run_evals.main(["--model", "gemini-test", "--limit", "1"])
+    run_evals.main(["--provider", "groq", "--limit", "1"])
 
-    assert captured == {"model": "gemini-test", "limit": 1}
+    assert captured == {"model": None, "limit": 1, "provider": "groq"}

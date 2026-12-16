@@ -39,10 +39,14 @@ def load_cases():
     return cases
 
 
-def evaluate_case(case, df):
+def evaluate_case(case, df, provider="auto"):
     """Run one case and compare actual outputs to its expectations."""
     try:
-        result = run_agent(case["question"], df)
+        options = (
+            {} if provider == "auto"
+            else {"preferred_provider": provider}
+        )
+        result = run_agent(case["question"], df, **options)
         actual_tool_names = [
             call["name"] for call in result.tool_calls
         ]
@@ -67,6 +71,7 @@ def evaluate_case(case, df):
             "answer_contains_expected": answer_contains_expected,
             "final_answer": result.final_answer,
             "rounds_used": result.rounds_used,
+            "provider": result.provider,
             "model": result.model,
             "error": None,
         }
@@ -82,20 +87,22 @@ def evaluate_case(case, df):
             "answer_contains_expected": False,
             "final_answer": "",
             "rounds_used": 0,
-            "model": config.GEMINI_MODEL,
+            "provider": None,
+            "model": None,
             "error": str(error),
         }
 
 
-def run_evaluation(model, limit=None):
-    """Run cases for a primary Gemini model and return summary values."""
-    config.GEMINI_MODEL = model
+def run_evaluation(model=None, limit=None, provider="auto"):
+    """Run cases and return summary values for the selected provider order."""
+    if model:
+        config.GEMINI_MODEL = model
     cases = load_cases()
     if limit is not None:
         cases = cases[:limit]
 
     df = load_csv(PROJECT_ROOT / "sample_data" / "sample_sales.csv")
-    results = [evaluate_case(case, df) for case in cases]
+    results = [evaluate_case(case, df, provider) for case in cases]
 
     total = len(results)
     tool_correct = sum(
@@ -112,7 +119,8 @@ def run_evaluation(model, limit=None):
     )
 
     return {
-        "model": model,
+        "provider": provider,
+        "model": model or config.GEMINI_MODEL,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "cases_total": len(load_cases()),
         "cases_run": total,
@@ -128,16 +136,19 @@ def run_evaluation(model, limit=None):
 
 def print_summary(evaluation):
     print(
-        f"Model: {evaluation['model']} "
+        f"Preferred provider: {evaluation['provider']} | "
+        f"Configured Gemini primary model: {evaluation['model']} "
         f"({evaluation['cases_run']} cases)"
     )
-    print("Case | Tool OK | Answer OK | Rounds | Error")
-    print("-" * 62)
+    print("Case | Provider | Model | Tool OK | Answer OK | Rounds | Error")
+    print("-" * 100)
 
     for index, result in enumerate(evaluation["results"], start=1):
         error = "yes" if result["error"] else "no"
         print(
             f"{index:4} | "
+            f"{(result['provider'] or 'unknown'):8} | "
+            f"{(result['model'] or 'unknown'):24.24} | "
             f"{str(result['expected_tool_called']).lower():7} | "
             f"{str(result['answer_contains_expected']).lower():9} | "
             f"{result['rounds_used']:6} | "
@@ -145,7 +156,7 @@ def print_summary(evaluation):
         )
 
     summary = evaluation["summary"]
-    print("-" * 62)
+    print("-" * 100)
     print(
         f"Tool selection accuracy: "
         f"{summary['tool_selection_accuracy']:.0%}"
@@ -158,8 +169,7 @@ def print_summary(evaluation):
 def save_results(evaluation):
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    safe_model = evaluation["model"].replace("/", "_")
-    output_path = RESULTS_DIR / f"{safe_model}_{timestamp}.json"
+    output_path = RESULTS_DIR / f"{evaluation['provider']}_{timestamp}.json"
     with output_path.open("w", encoding="utf-8") as output_file:
         json.dump(evaluation, output_file, indent=2)
     return output_path
@@ -178,7 +188,13 @@ def main(argv=None):
     )
     parser.add_argument(
         "--model",
-        required=True,
+        help="Override the configured Gemini primary model.",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=["gemini", "groq", "auto"],
+        default="auto",
+        help="Preferred provider; auto uses PROVIDER_ORDER as configured.",
     )
     parser.add_argument(
         "--limit",
@@ -187,7 +203,7 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    evaluation = run_evaluation(args.model, args.limit)
+    evaluation = run_evaluation(args.model, args.limit, args.provider)
     print_summary(evaluation)
     output_path = save_results(evaluation)
     print(f"Saved results to {output_path}")

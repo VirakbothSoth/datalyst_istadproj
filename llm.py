@@ -1,42 +1,130 @@
 import json
 import logging
 import time
+from dataclasses import dataclass
 
-from openai import APIStatusError, OpenAI
+from openai import APITimeoutError, APIStatusError, OpenAI
 
 import config
 
 
 logger = logging.getLogger(__name__)
 RETRY_DELAY_SECONDS = 1
+REQUEST_TIMEOUT_SECONDS = 30
 
 
 class LLMProviderError(RuntimeError):
-    """Raised when the configured Gemini models cannot answer."""
+    """Raised when no configured LLM attempt can answer."""
 
 
+@dataclass(frozen=True)
+class ProviderAttempt:
+    provider: str
+    model: str
+    api_key: str
+    base_url: str
+
+
+_last_provider = None
 _last_model = None
 
 
+def _configured_entries():
+    entries = []
+    for raw_entry in config.PROVIDER_ORDER.split(","):
+        entry = raw_entry.strip().lower()
+        if not entry:
+            continue
+        if entry == "gemini:primary":
+            entries.append(
+                ("gemini", "primary", config.GEMINI_API_KEY,
+                 config.GEMINI_MODEL, config.GEMINI_BASE_URL)
+            )
+        elif entry == "gemini:fallback":
+            entries.append(
+                ("gemini", "fallback", config.GEMINI_API_KEY,
+                 config.GEMINI_FALLBACK_MODEL, config.GEMINI_BASE_URL)
+            )
+        elif entry == "groq":
+            entries.append(
+                ("groq", "groq", config.GROQ_API_KEY,
+                 config.GROQ_MODEL, config.GROQ_BASE_URL)
+            )
+        else:
+            logger.warning("Skipping unknown provider order entry")
+    return entries
+
+
+def get_configured_attempts(preferred_provider=None):
+    """Return attempts with credentials and models, preserving configured order."""
+    entries = _configured_entries()
+    if preferred_provider in {"gemini", "groq"}:
+        entries.sort(key=lambda item: item[0] != preferred_provider)
+
+    attempts = []
+    for provider, label, api_key, model, base_url in entries:
+        if not api_key or not model:
+            missing = []
+            if not api_key:
+                missing.append("API key")
+            if not model:
+                missing.append("model name")
+            logger.warning(
+                "Skipping %s:%s because %s is missing",
+                provider,
+                label,
+                " and ".join(missing),
+            )
+            continue
+        attempts.append(
+            ProviderAttempt(provider, model, api_key, base_url)
+        )
+    return attempts
+
+
+def _new_client(attempt):
+    return OpenAI(
+        api_key=attempt.api_key,
+        base_url=attempt.base_url,
+        timeout=REQUEST_TIMEOUT_SECONDS,
+        max_retries=0,
+    )
+
+
+def _error_details(attempt, error):
+    status_code = getattr(error, "status_code", None)
+    response = getattr(error, "response", None)
+    body = getattr(response, "text", None)
+    if not body:
+        body = str(error)
+    body = str(body)
+    for api_key in (config.GEMINI_API_KEY, config.GROQ_API_KEY):
+        if api_key:
+            body = body.replace(api_key, "[REDACTED]")
+    body = body[:300]
+    status = status_code if status_code is not None else (
+        "timeout" if isinstance(error, APITimeoutError) else "none"
+    )
+    return (
+        f"provider={attempt.provider}, model={attempt.model}, "
+        f"status_code={status}, response_text={body}"
+    )
+
+
 def _is_retryable(error):
+    if isinstance(error, APITimeoutError):
+        return True
+    if not isinstance(error, APIStatusError):
+        return False
     status_code = getattr(error, "status_code", None)
     return status_code == 429 or (
         isinstance(status_code, int) and 500 <= status_code < 600
     )
 
 
-def _status_error_details(model, error):
-    response_text = str(getattr(error.response, "text", "") or "")
-    response_text = response_text[:500]
-    return (
-        f"model={model}, status_code={error.status_code}, "
-        f"response_text={response_text}"
-    )
-
-
-def _call_model(client, model, messages, tools):
+def _call_model(client, attempt, messages, tools):
     request = {
-        "model": model,
+        "model": attempt.model,
         "messages": messages,
     }
     if tools is not None:
@@ -50,102 +138,66 @@ def _call_model(client, model, messages, tools):
         "LLM messages JSON: %s",
         json.dumps(messages, ensure_ascii=False, default=str),
     )
-    logger.info("LLM call model=%s", model)
+    logger.info(
+        "LLM call provider=%s model=%s",
+        attempt.provider,
+        attempt.model,
+    )
     response = client.chat.completions.create(**request)
     return response.choices[0].message
 
 
-def call_llm(messages, tools=None):
-    """Call the primary Gemini model, then the fallback model."""
-    global _last_model
+def call_llm(messages, tools=None, preferred_provider=None):
+    """Try configured providers in order, retrying transient failures once."""
+    global _last_provider, _last_model
 
+    _last_provider = None
     _last_model = None
+    attempts = get_configured_attempts(preferred_provider)
+    if not attempts:
+        raise LLMProviderError(
+            "No configured LLM attempts: check PROVIDER_ORDER, API keys, "
+            "and model names."
+        )
+
     failures = []
-    client = OpenAI(
-        api_key=config.GEMINI_API_KEY,
-        base_url=config.GEMINI_BASE_URL,
-    )
-    primary_model = config.GEMINI_MODEL
-    fallback_model = config.GEMINI_FALLBACK_MODEL
-
-    for attempt in range(2):
-        logger.info(
-            "LLM call model=%s attempt=%d",
-            primary_model,
-            attempt + 1,
-        )
+    for attempt in attempts:
         try:
-            message = _call_model(
-                client,
-                primary_model,
-                messages,
-                tools,
-            )
-            _last_model = primary_model
-            return message
-        except APIStatusError as error:
-            details = _status_error_details(primary_model, error)
-            failures.append(details)
-            logger.error(
-                "APIStatusError %s",
-                details,
-            )
-            if not _is_retryable(error):
-                raise LLMProviderError(
-                    f"Gemini model failed: {details}"
-                ) from error
-
-            if attempt == 0:
-                logger.warning(
-                    "Retryable error from model=%s; retrying once",
-                    primary_model,
-                )
-                time.sleep(RETRY_DELAY_SECONDS)
+            client = _new_client(attempt)
         except Exception as error:
-            failures.append(f"{primary_model}: {error}")
-            if not _is_retryable(error):
-                raise LLMProviderError(
-                    f"Gemini model '{primary_model}' failed: {error}"
-                ) from error
+            details = _error_details(attempt, error)
+            failures.append(details)
+            logger.error("LLM client setup failed: %s", details)
+            continue
+        for request_number in range(2):
+            try:
+                message = _call_model(client, attempt, messages, tools)
+                _last_provider = attempt.provider
+                _last_model = attempt.model
+                return message
+            except Exception as error:
+                details = _error_details(attempt, error)
+                failures.append(details)
+                logger.error("LLM attempt failed: %s", details)
+                if _is_retryable(error) and request_number == 0:
+                    logger.warning(
+                        "Retryable failure for provider=%s model=%s; "
+                        "retrying once",
+                        attempt.provider,
+                        attempt.model,
+                    )
+                    time.sleep(RETRY_DELAY_SECONDS)
+                    continue
+                break
 
-            if attempt == 0:
-                logger.warning(
-                    "Retryable error from model=%s; retrying once",
-                    primary_model,
-                )
-                time.sleep(RETRY_DELAY_SECONDS)
-
-    logger.warning(
-        "Switching from primary model=%s to fallback model=%s",
-        primary_model,
-        fallback_model,
+    raise LLMProviderError(
+        "All configured LLM attempts failed: " + "; ".join(failures)
     )
-    try:
-        message = _call_model(
-            client,
-            fallback_model,
-            messages,
-            tools,
-        )
-        _last_model = fallback_model
-        return message
-    except APIStatusError as error:
-        details = _status_error_details(fallback_model, error)
-        failures.append(details)
-        logger.error(
-            "APIStatusError %s",
-            details,
-        )
-        failure_details = "; ".join(failures)
-        raise LLMProviderError(
-            f"Both Gemini models failed: {failure_details}"
-        ) from error
-    except Exception as error:
-        failures.append(f"{fallback_model}: {error}")
-        failure_details = "; ".join(failures)
-        raise LLMProviderError(
-            f"Both Gemini models failed: {failure_details}"
-        ) from error
+
+
+def get_last_provider():
+    """Return the provider that answered the most recent successful call."""
+    return _last_provider
 
 
 def get_last_model():

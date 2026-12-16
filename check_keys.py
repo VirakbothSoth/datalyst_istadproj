@@ -1,26 +1,39 @@
+import logging
+
 from openai import OpenAI
 
 import config
+from llm import get_configured_attempts
 
 
-client = OpenAI(
-    api_key=config.GEMINI_API_KEY,
-    base_url=config.GEMINI_BASE_URL,
-)
+logging.basicConfig(level=logging.INFO)
 
-models = {
-    "primary": config.GEMINI_MODEL,
-    "fallback": config.GEMINI_FALLBACK_MODEL,
-}
-
-for name, model in models.items():
+attempts = get_configured_attempts()
+for attempt in attempts:
     try:
+        client = OpenAI(
+            api_key=attempt.api_key,
+            base_url=attempt.base_url,
+            timeout=30,
+            max_retries=0,
+        )
         reply = client.chat.completions.create(
-            model=model,
+            model=attempt.model,
             messages=[
                 {"role": "user", "content": "Reply with the single word: ok"}
             ],
         )
-        print(f"{name}: OK -> {reply.choices[0].message.content.strip()}")
+        content = reply.choices[0].message.content or ""
+        print(f"{attempt.provider}:{attempt.model}: OK -> {content.strip()}")
     except Exception as error:
-        print(f"{name}: FAILED -> {error}")
+        details = str(error)
+        for api_key in (config.GEMINI_API_KEY, config.GROQ_API_KEY):
+            if api_key:
+                details = details.replace(api_key, "[REDACTED]")
+        print(f"{attempt.provider}:{attempt.model}: FAILED -> {details}")
+
+if not config.GROQ_API_KEY and any(
+    entry.strip().lower() == "groq"
+    for entry in config.PROVIDER_ORDER.split(",")
+):
+    print("groq: SKIPPED -> GROQ_API_KEY is empty")
