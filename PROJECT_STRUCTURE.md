@@ -1,222 +1,314 @@
-# Data Analyst Agent: Project Structure
+# Datalyst: Data Analyst and Document Chat
 
-## 1. What This Project Is
+## 1. Goal and migration status
 
-A web app called "Datalyst" where a user uploads a CSV file (for example, sales or customer data) and asks questions in plain English, such as:
+Datalyst is a Streamlit app for asking plain-English questions about tabular
+data and uploaded documents. CSV/XLSX questions use the existing pandas tools;
+PDF, DOCX, TXT, and Markdown questions retrieve relevant text chunks and cite
+the source document and page or position. Conversations, extracted chunks, and
+small CSV/XLSX uploads are stored in Neon Postgres so they survive app restarts.
 
-- "Which region had the biggest drop in sales last quarter?"
-- "Show me a chart of revenue by month."
-- "Which columns best predict whether a customer leaves?"
+This document describes the target after migration. The current repository is
+still the CSV-focused app; the migration plan at the end separates the additions
+into runnable, testable phases.
 
-An **AI agent** answers. Instead of the AI guessing from memory, it is given a small set of **tools** (Python functions that read the data, make charts, or train a simple model). It decides which tool to use, looks at the result, and explains it in plain language.
+## 2. Technology stack
 
-### Key terms used in this document
+| Area | Choice | Reason |
+|---|---|---|
+| Language | Python 3.11+ | Matches the existing project environment and is supported by Community Cloud while receiving security updates. |
+| UI and hosting | Streamlit + Streamlit Community Cloud | Keeps the current simple UI and offers a free GitHub-connected deployment. |
+| LLM calls | OpenAI Python SDK with Gemini and optional Groq OpenAI-compatible endpoints | Preserves the existing provider routing and avoids provider-specific chat SDKs. |
+| Agent | Existing hand-written tool loop | Keeps tool execution explicit, bounded, and testable without an agent framework. |
+| Tabular data | pandas, NumPy, scikit-learn, matplotlib | Reuses the existing CSV analysis, optional XLSX loading, model, and chart tools. |
+| Document extraction | pypdf, python-docx, built-in text handling | Extracts PDF pages, DOCX paragraphs, and TXT/MD text without OCR or a large document framework. |
+| XLSX engine | openpyxl | Required by pandas to read `.xlsx` files. |
+| Persistent database | Neon Postgres + psycopg 3 | Stores conversations, messages, document text/chunks, and small tabular uploads. A direct driver and parameterized SQL avoid ORM complexity. |
+| Document retrieval | PostgreSQL full-text search (`tsvector` + GIN) | Simple, no separate vector service or embedding API cost; sufficient for a small homework/demo corpus. |
+| Configuration | `python-dotenv`, environment variables, and Streamlit `st.secrets` | Supports local `.env` use and Community Cloud secrets without committing credentials. |
+| Validation and tests | Pydantic + pytest with mocked providers | Keeps validated tool schemas and quota-free tests. |
+| Results and charts | Streamlit display from memory (`BytesIO`) | Avoids relying on non-persistent app-container files. |
 
-| Term | Meaning |
+`EMBEDDING_MODEL` is reserved for a later optional vector-search experiment and
+is blank by default. Current Gemini documentation lists `gemini-embedding-2`
+and `gemini-embedding-001`, but the live free-tier quota is project/model
+specific and must be checked in AI Studio. Full-text search avoids relying on
+an embedding quota in the baseline.
+
+### Deliberately not included
+
+- Vercel, FastAPI, agent frameworks, and heavy ORM packages.
+- OCR: scanned/image-only PDFs are rejected with a clear “no extractable text”
+  message rather than silently indexed as empty.
+- Persistent charts on local disk. Charts are generated as bytes and shown in
+  the current Streamlit session.
+
+## 3. Target architecture
+
+```text
+Browser
+  |
+  v
+Streamlit Community Cloud (app.py)
+  |-- shared-password gate + display name
+  |-- conversation list and chat UI
+  |-- upload limits and in-memory chart display
+  |
+  +--> config.py: st.secrets in Cloud; environment/.env locally
+  |
+  +--> agent.py: bounded hand-written loop + hand-written tool schemas
+  |      |-- CSV/XLSX tools: pandas, scikit-learn, matplotlib
+  |      |-- document tools: list, full-text search, section retrieval
+  |      +--> llm.py: Gemini primary/fallback, optional Groq
+  |
+  +--> storage.py (psycopg, parameterized SQL)
+         |
+         v
+       Neon Postgres
+         |-- conversations and messages
+         |-- documents and extracted chunks + tsvector index
+         +-- small CSV/XLSX originals as BYTEA
+```
+
+### Conversation and context rules
+
+- Each conversation belongs to a user-provided display name. This is a simple
+  namespace, not verified identity.
+- Store every message, tool-call request, and tool result with a timestamp;
+  include the answering provider/model when available.
+- Send the latest 12 chat message records (roughly six exchanges) plus a compact
+  summary of older messages (target: at most 300 words). Keep complete
+  assistant-tool/tool-result groups together even if that means slightly
+  exceeding 12 records. Do not send the entire database history to the LLM.
+- Keep the existing maximum agent-round limit. Add a conservative request cap
+  (suggested: 10 user questions per browser session per hour); explain that a
+  session-local cap is not strong abuse prevention and can be reset by opening
+  a new session.
+
+## 4. Persistence schema proposal
+
+Use one reviewed `schema.sql` file and apply it in the Neon SQL Editor. Do not
+add a migration framework or ORM for this project. The proposed tables are:
+
+| Table | Minimal columns and purpose |
 |---|---|
-| **LLM** | Large language model, the AI that reads text and writes replies (here: Gemini models) |
-| **API** | A way for your code to send a request to an LLM over the internet and get a reply |
-| **Tool / function calling** | You describe your Python functions to the LLM. Instead of answering directly, it can reply "please run this function with these arguments". Your code runs it and sends the result back |
-| **Agent** | An LLM that can call tools in a loop until it has enough information to answer |
-| **Agent loop** | The code that repeats: ask the LLM, run any requested tool, send the result back, until the LLM gives a final answer |
-| **Schema** | A structured description of a tool (name, purpose, parameters and their types) that the LLM reads to know how to use it |
-| **Eval (evaluation)** | A set of test questions with known correct answers, used to measure how well the agent performs |
-| **Rate limit / quota** | The cap a free API puts on how many requests or tokens you can use per minute or day |
+| `conversations` | `id` UUID primary key, `display_name`, `title`, `summary`, `created_at`, `updated_at`. Scopes the history to the entered display name. |
+| `messages` | `id` BIGSERIAL, `conversation_id` FK, `role`, `content`, `tool_calls` JSONB, `tool_results` JSONB, `provider`, `model`, `created_at`. Store tool arguments and results as JSON, not in executable form. |
+| `documents` | `id` UUID primary key, `conversation_id` FK, `name`, `type`, `size_bytes`, `status`, `created_at`, nullable `binary_content` BYTEA. Retain the original only for accepted small CSV/XLSX uploads. |
+| `document_chunks` | `id` BIGSERIAL, `document_id` FK, `chunk_index`, `text`, nullable `page_number`, `position`, and `search_vector` TSVECTOR with a GIN index. `position` supports paragraph/section/line references where page numbers do not exist. |
 
----
+Use parameterized psycopg queries for all values. Create tables/indexes only
+from the checked-in `schema.sql`; never interpolate user text into SQL.
 
-## 2. Technology Stack
+## 5. Data and upload boundaries
 
-| Layer | Choice | What it does |
-|---|---|---|
-| Language | Python 3.11+ | All the code |
-| Environment | `venv` + `pip`, `requirements.txt` | Isolated, reproducible install |
-| LLM client | `openai` Python SDK | Talks to Gemini through its OpenAI-compatible endpoint |
-| LLM models | Google Gemini API (free tier) | Primary and fallback models |
-| Data handling | `pandas`, `numpy` | Load, clean, filter and aggregate the CSV |
-| Machine learning | `scikit-learn` | Train a simple prediction model on request |
-| Charts | `matplotlib` | Draw charts and save them as PNG images |
-| Validation | `pydantic` | Check that the arguments the LLM sends to a tool are valid before running anything |
-| Configuration | `python-dotenv` | Load API keys from a `.env` file |
-| User interface | `streamlit` | File upload, chat box, and chart display in a few dozen lines |
-| Testing | `pytest` | Automated tests for each tool |
-| Evaluation | Plain Python script + JSON test cases | Measure the agent's accuracy |
-| Logging | Python `logging` | Record every LLM call and tool call for debugging |
+These are conservative **application limits to implement**, not limits imposed
+by Streamlit or Neon:
 
-> **Check before you start:** current Gemini model names and the OpenAI-compatible base URL. Free-tier models and limits change, so use Google's docs.
+- Maximum 5 MiB per uploaded file; maximum 50 PDF pages.
+- Maximum 2 MiB for CSV/XLSX files retained in `documents.binary_content`.
+  Larger tabular files are rejected instead of being kept only in temporary
+  container storage.
+- Bound extracted text and chunk count (initial target: 500 chunks/document)
+  to protect Neon storage and LLM context. Make the actual limit explicit in
+  the UI.
+- PDFs with no extractable text (likely scanned/image-only) receive a message
+  that OCR is unsupported; do not create an apparently successful empty
+  document.
+- PDF citations use page numbers. DOCX, TXT, and MD citations use a stable
+  paragraph/section/line position, because their page layout is not intrinsic
+  to the file.
+- CSV/XLSX data is reloaded from stored bytes when a conversation is reopened.
+  Never depend on Streamlit's local filesystem for a file that must persist.
+- Build charts into memory and pass image bytes to Streamlit; do not depend on
+  an `outputs/` directory in production.
 
-### Deliberately left out
-- **Agent frameworks** (LangChain, LangGraph and similar): writing the loop yourself is short (around 30 lines) and teaches how agents actually work.
-- **Vector databases and document search**: not needed for this idea.
-- **Docker, cloud hosting, databases**: out of scope. A README with run instructions is enough.
-- **Letting the LLM write and run its own code**: unsafe and hard to test. Fixed, validated tools are safer and easier to evaluate.
+## 6. Tools and prompt behavior
 
----
+Keep all current CSV tools, their hand-written OpenAI-compatible tool schemas,
+Pydantic argument validation, and mocked tests:
 
-## 3. Gemini Primary and Fallback Models
+- `describe_dataset()`
+- `query_data(column, operation, filters, group_by)`
+- `get_rows(sort_by, order, limit, filters)`
+- `plot_chart(x, y, kind)` — return/display image bytes instead of a persistent
+  path in the deployed app.
+- `train_model(target, task)`
 
-Both models are called through one function, `call_llm(messages, tools)`.
+Add document tools with equally explicit schemas and Pydantic validation:
 
-| Situation | Use | Why |
-|---|---|---|
-| Normal runs and the final demo | **Primary Gemini model** | Usually the stronger or preferred model |
-| Primary model hits HTTP 429 or 5xx | **Fallback Gemini model** | Keeps the app working after one primary retry |
-| Comparing models in your write-up | **Both configured models** | Run the same test set with a selected primary model |
+- `list_documents()` — list documents attached to the active conversation.
+- `search_documents(query, document_id=None, top_k=5)` — full-text search over
+  indexed chunks, returning excerpts plus source name and page/position.
+- `get_document_section(document_id, page)` — retrieve the requested PDF page
+  or corresponding page-like section; for DOCX/TXT/MD, resolve the stored
+  `position` and cite that position.
 
-Practical notes:
-- Free tiers have per-minute and daily caps. Keep the test set small (10 to 15 questions) and avoid re-running it after every tiny change.
-- Free tiers may let the provider use your inputs to improve its products. Use public or sample CSVs only.
-- Smaller or open models can be less reliable at tool calling. Keep tool descriptions short and parameters simple.
+The system prompt should tell the agent to:
 
-### Routing logic
-1. Try `GEMINI_MODEL`.
-2. On HTTP 429 or 5xx, wait briefly and retry once.
-3. If it still fails, switch to `GEMINI_FALLBACK_MODEL` and log the switch.
-4. If both model calls fail, show the user a clear error message.
+1. Use CSV/XLSX tools for numerical questions, aggregates, rows, charts, and
+   model training.
+2. Use document tools for questions about written content, and cite the
+   document name plus PDF page or text position.
+3. Use both sets of tools only when a question genuinely combines sources.
+4. Answer small talk directly without a tool.
+5. Never invent results or claim a document was searched if a tool failed.
 
----
+## 7. Target repository layout
 
-## 4. How the Agent Works
-
-```
-User question + uploaded CSV
-          |
-          v
-   +--> Send question, conversation so far, and tool descriptions to the LLM
-   |      |
-   |      v
-   |   Does the LLM ask to run a tool?
-   |      |                         |
-   |     yes                       no
-   |      |                         |
-   |      v                         v
-   |   Validate the arguments   Show the final answer to the user
-   |      |
-   |      v
-   |   Run the tool (pandas / scikit-learn / matplotlib)
-   |      |
-   +------+  Add the tool's result to the conversation
-```
-
-Rules:
-- Maximum **6 rounds** per question, then stop with a message, so a confused agent cannot loop forever.
-- If a tool fails, the error text goes back to the LLM so it can try a different approach.
-- Every LLM call and tool call is written to a log file.
-
-### Example walkthrough
-**User:** "What is the average order value by country?"
-1. The LLM sees the question and the list of tools. It asks to run `describe_dataset` to learn the column names.
-2. The code runs it and returns the column list.
-3. The LLM asks to run `query_data` with `column="order_value"`, `operation="mean"`, `group_by="country"`.
-4. The code validates the arguments, runs the pandas calculation, and returns a table.
-5. The LLM writes a short plain-English summary of the table. Done.
-
----
-
-## 5. The Agent's Tools
-
-| Tool | Inputs | Returns |
-|---|---|---|
-| `describe_dataset()` | none | Column names, data types, missing values, basic statistics |
-| `query_data(column, operation, filters, group_by)` | Operation from a fixed list: count, sum, mean, min, max | A small results table |
-| `plot_chart(x, y, kind)` | `kind` is one of bar, line, scatter, histogram | File path of the saved PNG |
-| `train_model(target, task)` | `task` is regression or classification | Accuracy metrics and the most important columns |
-| `explain_metric(name)` *(optional)* | A metric such as precision or R-squared | A plain-English explanation |
-
-Each tool has four parts:
-1. A short, clear **description** the LLM reads.
-2. A **schema** listing its parameters and types.
-3. A **pydantic model** that validates the arguments.
-4. A **pytest test** with known inputs and expected outputs.
-
----
-
-## 6. Project Layout
-
-```
-data-agent/
-├── README.md                 # how to install and run
-├── PROJECT_STRUCTURE.md      # this file
-├── API_SETUP.md              # getting API keys, environment variables
-├── requirements.txt
-├── .env                      # your real keys (never commit)
-├── .env.example              # template with empty values (commit this)
-├── .gitignore
-├── app.py                    # Streamlit user interface
-├── agent.py                  # the agent loop
-├── llm.py                    # call_llm(): model retry and fallback
-├── tools.py                  # tool functions and their schemas
-├── schemas.py                # pydantic models for tool arguments
-├── prompts.py                # system prompt (the agent's instructions)
-├── config.py                 # reads environment variables
-├── sample_data/              # public CSV files for demo and tests
-├── outputs/                  # generated charts
-├── logs/                     # run logs
+```text
+datalyst_istadproj/
+├── README.md
+├── PROJECT_STRUCTURE.md
+├── API_SETUP.md
+├── requirements.txt              # direct dependencies pinned to tested versions
+├── .env.example                  # local template only; no real credentials
+├── .gitignore                    # ignore .env and .streamlit/secrets.toml
+├── .streamlit/
+│   └── secrets.toml.example      # template only; never commit secrets.toml
+├── app.py                        # Streamlit conversation/document UI
+├── agent.py                      # bounded hand-written agent loop
+├── llm.py                        # Gemini/Groq routing, retries, model metadata
+├── config.py                     # st.secrets in Cloud; dotenv/env locally
+├── tools.py                      # existing tabular tools and tool schemas
+├── schemas.py                    # Pydantic models for all tool arguments
+├── prompts.py                    # CSV/document/small-talk instructions
+├── storage.py                    # small psycopg persistence helpers
+├── schema.sql                    # one source of truth for Postgres schema/indexes
+├── documents.py                  # PDF/DOCX/TXT/MD extraction, chunks, FTS
+├── check_keys.py
+├── run_prompts.py                # keep; add document and persistence scenarios
+├── sample_data/
+│   └── sample_sales.csv
 ├── tests/
-│   └── test_tools.py
+│   ├── test_tools.py
+│   ├── test_agent.py
+│   ├── test_storage.py
+│   └── test_documents.py
 └── evals/
-    ├── cases.json            # test questions with expected answers
-    ├── run_evals.py          # runs the agent on every case and scores it
-    └── results/              # saved results, one file per model
+    ├── cases.json
+    ├── run_evals.py               # keep; add document cases
+    └── results/
 ```
 
-### `requirements.txt`
-```
-openai
-pandas
-numpy
-scikit-learn
-matplotlib
-pydantic
-python-dotenv
-streamlit
-pytest
-```
+The `.streamlit/secrets.toml.example` contents are documented in
+[API_SETUP.md](API_SETUP.md). The real `.streamlit/secrets.toml` is local-only.
+The current `.gitignore` already excludes `.env`; add the secrets file rule
+before creating that file (see the migration phases).
 
-### What each core file does
-- **`config.py`**: reads keys, model names, and settings from the environment.
-- **`llm.py`**: the only place that talks to Gemini. Handles model retries and fallback.
-- **`tools.py` and `schemas.py`**: the real work (data analysis), plus the descriptions the LLM reads.
-- **`agent.py`**: the loop from Section 4. It knows nothing about pandas or specific providers.
-- **`prompts.py`**: the instructions that tell the LLM its role, for example: "You are a data analyst. Use the tools to answer. Never invent numbers."
-- **`app.py`**: the web interface only.
+## 8. Free deployment and verified platform constraints
 
----
+Deploy from GitHub with Community Cloud, select the repository, branch, and
+root `app.py` entrypoint. Keep a single root `requirements.txt` with exact
+versions of the tested direct dependencies. Choose Python 3.11 to match the
+current project environment; Community Cloud currently defaults to Python 3.12
+and lets you choose a supported version in Advanced settings. Re-test on the
+chosen version before deployment.
 
-## 7. Testing the Agent (Evals)
+Current Community Cloud documentation says:
 
-Unit tests check that each tool works. **Evals** check whether the agent as a whole makes good decisions.
+- Apps without traffic sleep after **12 hours**. A viewer can wake one from the
+  sleeping page; allow startup time before a demo.
+- The resource page lists approximate ranges last explicitly dated **February
+  2024**: CPU 0.078–2 cores, memory 690 MB–2.7 GB, and storage up to 50 GB.
+  The page warns limits may change without notice; these are not guaranteed
+  allocations and I could not verify a newer published per-app guarantee.
+- Community Cloud runs apps in the United States. A process/container restart
+  is not durable storage; use Postgres for anything that must survive.
+- Only one private app is allowed at a time. A private-repository deployment
+  starts private; sharing settings can restrict it to invited viewers.
 
-- **Test set:** 10 to 15 questions about one sample dataset, each with a known correct answer and the tool that should be used.
-- **What to measure:**
-  - *Tool selection accuracy:* did it call the expected tool?
-  - *Answer correctness:* does the final answer contain the expected value?
-  - *Rounds used* and *failures* (errors or hitting the 6-round cap).
-- **Runs:** one run per primary model, saved in `evals/results/`, so you can compare them.
-- **Failure notes:** record 2 or 3 real failures and what you changed to fix them. This is valuable material for your write-up.
+### Risks for this app
 
-Example test case (`evals/cases.json`):
-```json
-{
-  "question": "What is the average price by category?",
-  "expected_tool": "query_data",
-  "expected_answer_contains": "Electronics: 249.50"
-}
-```
+- pandas, scikit-learn, matplotlib, PDF parsing, and Excel parsing can use
+  significant memory and increase cold-start/install time. Keep uploads,
+  DataFrames, model-training rows, and plot sizes bounded; avoid loading
+  multiple large files at once.
+- Each agent question may use multiple model calls, tool calls, retries, and
+  provider fallbacks. Keep the existing round limit, cap questions, limit the
+  history sent to models, and show a busy state.
+- Streamlit's local disk is not the database. Generated charts are ephemeral;
+  regenerate after reload if needed.
+- Neon free tier currently includes 100 CU-hours per project/month, 1 GB Postgres
+  storage per project (20 GB total per account), and 5 GB public network egress
+  per project/month. Neon free computes scale to zero after 5 minutes idle and
+  have no uptime SLA. Large stored files/chunks can exhaust the storage budget.
+- Gemini free-tier access is limited to certain models; rate limits depend on
+  model/project and change. Gemini's pricing page says free-tier content may
+  be used to improve products. Do not send confidential or sensitive documents
+  to free model tiers. Confirm Groq's current free-tier data handling and quotas
+  before using it with private documents.
+- A shared password is a lightweight demo barrier, not real authentication.
+  If the app is public, anyone who learns the password can spend the shared
+  model quota and submit data. Prefer Community Cloud's private-app access
+  controls for a personal or classroom demo.
+- This plan uses keyword/full-text retrieval, not semantic retrieval. It may
+  miss paraphrases; embedding search is a later option only after checking
+  current model availability and free quota.
 
----
+## 9. Migration plan (each phase has a runnable check)
 
-## 8. Build Order
+1. **Freeze the baseline and deployment setup.** Pin the exact direct package
+   versions that pass locally, add only the required parsing/database packages,
+   add `.streamlit/secrets.toml` and `.env` to `.gitignore`, and create the
+   secrets template. Run `python -m pip install -r requirements.txt`,
+   `python -m pytest -q`, and `streamlit run app.py`.
+2. **Add Neon persistence.** Create the four tables/indexes in `schema.sql`,
+   add small `storage.py` methods, and implement local/cloud configuration
+   precedence. Run a connection check, apply `schema.sql` in Neon SQL Editor,
+   and run mocked storage tests plus a conversation create/read/delete smoke
+   test against a development Neon branch.
+3. **Persist chat and access controls.** Add conversation selection/new/rename/
+   delete, shared-password gate, display-name scope, a per-session request cap,
+   and last-12-message-plus-summary context. Verify restart/reload persistence
+   and password rejection locally; run all mocked tests.
+4. **Support structured uploads.** Add bounded CSV/XLSX ingestion, keep the
+   original bytes in Postgres only under 2 MiB, reload them on conversation
+   reopen, and preserve the existing tabular tools. Test file-size rejection,
+   reload, and existing CSV regression tests.
+5. **Add document ingestion and retrieval.** Add PDF/DOCX/TXT/MD extraction,
+   page/position-aware chunks, Postgres full-text index, and the three validated
+   document tools. Test each format, citations, size/page limits, and scanned
+   PDF empty-text handling with fixtures and mocked DB calls.
+6. **Integrate and harden.** Update prompt routing, save tool calls/results and
+   provider/model metadata, render chart bytes from memory, add request limits,
+   and update eval/run_prompts cases. Run `pytest`, a small local demo, and
+   `run_prompts.py` without relying on local persistent files.
+7. **Deploy and demo.** Push to GitHub, create the Community Cloud app from
+   `app.py`, choose the tested Python version, paste secrets in App settings,
+   select private access where possible, and verify Neon connection and cold
+   start. For a demo, wake the app 10 minutes early, test a small sample file,
+   and keep a local run available as backup.
 
-1. **Setup:** create the environment, get an API key working (see `API_SETUP.md`), and confirm `call_llm` returns a reply.
-2. **First tools:** `describe_dataset` and `query_data`, each with tests.
-3. **Agent loop:** one full round trip (question, tool call, result, answer), then add the 6-round cap and error handling.
-4. **More tools:** `plot_chart` and `train_model`.
-5. **Evals:** write the test cases, run them with selected primary models, save the results.
-6. **Interface and polish:** Streamlit app, README, and a short write-up of results and failure cases.
+## 10. Existing files: keep, change, add, and retire
 
-## 9. Scope
+**Keep:** `llm.py` provider routing, the hand-written agent-loop design,
+`run_prompts.py`, `evals/run_evals.py`, sample CSV, and existing mocked tests.
+Preserve and extend all existing CSV tools, schemas, and evaluations.
 
-- **Must have:** 3 to 4 tools, the agent loop with a round cap and error handling, Gemini model fallback, and eval results.
-- **Nice to have:** a polished Streamlit interface, streaming (words appearing as they are generated), and a short model comparison.
-- **Out of scope:** long-term memory, multiple cooperating agents, agent frameworks, deployment.
+**Change during migration:** `app.py`, `agent.py`, `config.py`, `tools.py`,
+`schemas.py`, `prompts.py`, `requirements.txt`, `.gitignore`, `check_keys.py`,
+`run_prompts.py`, eval cases/runner, `README.md`, and this documentation.
+`.env.example` gains storage, access, and optional embedding settings.
+
+**Add:** `schema.sql`, `storage.py`, `documents.py`,
+`.streamlit/secrets.toml.example`, and focused persistence/document tests.
+
+**Retire after the in-memory chart migration:** production dependence on
+`outputs/` and local `logs/` files. No existing source file or application code
+is removed in this documentation-only step.
+
+## 11. Sources and limits checked
+
+Checked 2026-12-16:
+
+- [Community Cloud deployment](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)
+- [Community Cloud app dependencies and Python versions](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies)
+- [Community Cloud secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
+- [Community Cloud app limits and hibernation](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app)
+- [Community Cloud sharing and private apps](https://docs.streamlit.io/deploy/streamlit-community-cloud/share-your-app)
+- [Neon current plans and free limits](https://neon.com/docs/introduction/plans)
+- [Neon Python/psycopg connection guide](https://neon.com/docs/guides/python)
+- [Gemini embedding models](https://ai.google.dev/gemini-api/docs/embeddings)
+- [Gemini pricing and free-tier terms](https://ai.google.dev/gemini-api/docs/pricing)
+- [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)

@@ -1,7 +1,7 @@
 # Datalyst: Data Analyst Agent
 
 Datalyst is a Streamlit app where a user uploads a CSV and asks questions in
-plain English. A Gemini model chooses fixed Python tools to inspect data,
+plain English. A Gemini or optional Groq model chooses fixed Python tools to inspect data,
 calculate results, create charts, or train a simple model.
 
 The agent loop validates tool arguments and sends tool errors back to the model.
@@ -16,7 +16,7 @@ From the project root in Windows PowerShell:
 ```powershell
 python -m venv venv
 venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 ```
 
@@ -25,8 +25,10 @@ Edit `.env` and add:
 - `GEMINI_API_KEY`
 - `GEMINI_MODEL` for the primary model
 - `GEMINI_FALLBACK_MODEL` for the fallback model
+- Optionally, `GROQ_API_KEY` and `GROQ_MODEL` to enable Groq
+- A non-empty `APP_PASSWORD` to unlock the app
 
-The model names and base URL should be current Gemini values. See
+The model names and base URLs should be current provider values. See
 [API_SETUP.md](API_SETUP.md) for details.
 
 Check both configured models without using the app:
@@ -59,6 +61,7 @@ Run one test file:
 venv\Scripts\python.exe -m pytest tests/test_tools.py -q
 ```
 
+`requirements-dev.txt` installs the pinned runtime requirements plus pytest.
 The tests use mocked LLM calls and do not consume API quota.
 
 ## Run evaluations
@@ -66,16 +69,17 @@ The tests use mocked LLM calls and do not consume API quota.
 The eval script loads `evals/cases.json`, runs the agent on the included sample
 CSV, and saves a timestamped JSON result under `evals/results/`.
 
-Run one case:
+Run one case with the default provider order:
 
 ```powershell
-venv\Scripts\python.exe evals/run_evals.py --model <primary-model> --limit 1
+venv\Scripts\python.exe evals/run_evals.py --provider auto --limit 1
 ```
 
-Run all cases:
+Prefer Groq for an evaluation or prompt run:
 
 ```powershell
-venv\Scripts\python.exe evals/run_evals.py --model <primary-model>
+venv\Scripts\python.exe evals/run_evals.py --provider groq
+venv\Scripts\python.exe run_prompts.py --provider groq
 ```
 
 The script prints tool-selection accuracy, answer accuracy, average rounds,
@@ -89,6 +93,13 @@ Edit the question list in `run_prompts.py`, then run:
 venv\Scripts\python.exe run_prompts.py
 ```
 
+Choose a preferred provider with `--provider gemini`, `--provider groq`, or
+`--provider auto` (the configured order):
+
+```powershell
+venv\Scripts\python.exe run_prompts.py --provider groq
+```
+
 The script writes its transcript to the local, git-ignored `run_results.md`.
 Additional build and debugging prompt templates are in [examples/prompts.md](examples/prompts.md).
 
@@ -98,8 +109,8 @@ The agent loop has four main steps:
 
 1. `app.py` collects the CSV and question.
 2. `agent.py` adds the system prompt, history, and question to a message list.
-3. `call_llm()` sends the messages and tool schemas to the primary Gemini model.
-   On HTTP 429 or 5xx, it retries once, then switches to the fallback model.
+3. `call_llm()` tries the configured providers in `PROVIDER_ORDER`. On HTTP
+   429, 5xx, or timeout, it retries the current attempt once before continuing.
 4. If the model requests a tool, `agent.py` validates the arguments with
    Pydantic, runs the fixed Python function, and sends its JSON result back to
    the model. It loops until the model gives a final answer or reaches the
@@ -115,7 +126,7 @@ The fixed tools are:
 
 ## Limitations
 
-- Gemini free-tier limits can change and may restrict requests or tokens.
+- Gemini and Groq rate limits and model availability can change.
 - Smaller models can choose the wrong tool or send malformed arguments.
 - The app works with one CSV at a time.
 - The sample dataset is fake and public; do not upload sensitive data.
@@ -140,8 +151,8 @@ Why use fixed tools instead of allowing arbitrary code?
 - Tool behavior can be tested independently.
 - Errors can be returned to the model as text.
 
-Why use Gemini primary and fallback models? What trade-offs did the project
-consider?
+Why use the configured provider order and optional Groq fallback? What
+trade-offs did the project consider?
 
 ### Evaluation results
 
@@ -150,8 +161,8 @@ Do not fill these placeholders until the JSON files have been inspected.
 
 | Run | Tool selection accuracy | Answer accuracy | Average rounds | Errors |
 |---|---:|---:|---:|---:|
-| Gemini primary model: `[model name]` | `[value]` | `[value]` | `[value]` | `[value]` |
-| Gemini fallback model run: `[model name]` | `[value]` | `[value]` | `[value]` | `[value]` |
+| Preferred provider: Gemini | `[value]` | `[value]` | `[value]` | `[value]` |
+| Preferred provider: Groq | `[value]` | `[value]` | `[value]` | `[value]` |
 
 For both model runs, list the case count and the result JSON filename.
 
