@@ -6,3 +6,4 @@ outputs/
 logs/
 evals/results/*.json
 run_results.md
+.streamlit/secrets.toml
