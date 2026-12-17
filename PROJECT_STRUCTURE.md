@@ -16,14 +16,14 @@ into runnable, testable phases.
 
 | Area | Choice | Reason |
 |---|---|---|
-| Language | Python 3.11+ | Matches the existing project environment and is supported by Community Cloud while receiving security updates. |
+| Language | Python 3.11.9 (local `venv`; Community Cloud Python dropdown must match it) | Matches the local virtual environment (3.11.9) and is supported by Community Cloud while receiving security updates. |
 | UI and hosting | Streamlit + Streamlit Community Cloud | Keeps the current simple UI and offers a free GitHub-connected deployment. |
 | LLM calls | OpenAI Python SDK with Gemini and optional Groq OpenAI-compatible endpoints | Preserves the existing provider routing and avoids provider-specific chat SDKs. |
 | Agent | Existing hand-written tool loop | Keeps tool execution explicit, bounded, and testable without an agent framework. |
 | Tabular data | pandas, NumPy, scikit-learn, matplotlib | Reuses the existing CSV analysis, optional XLSX loading, model, and chart tools. |
 | Document extraction | pypdf, python-docx, built-in text handling | Extracts PDF pages, DOCX paragraphs, and TXT/MD text without OCR or a large document framework. |
 | XLSX engine | openpyxl | Required by pandas to read `.xlsx` files. |
-| Persistent database | Neon Postgres + psycopg 3 | Stores conversations, messages, document text/chunks, and small tabular uploads. A direct driver and parameterized SQL avoid ORM complexity. |
+| Persistent database | Neon Postgres pooled connection + psycopg 3 | Stores conversations, messages, document text/chunks, and small tabular uploads. `DATABASE_URL` must use Neon's pooled connection string (hostname ends in `-pooler`). The storage layer must reconnect and retry on first use after idle; if prepared-statement errors appear, set psycopg's `prepare_threshold=None`. A direct driver and parameterized SQL avoid ORM complexity. |
 | Document retrieval | PostgreSQL full-text search (`tsvector` + GIN) | Simple, no separate vector service or embedding API cost; sufficient for a small homework/demo corpus. |
 | Configuration | `python-dotenv`, environment variables, and Streamlit `st.secrets` | Supports local `.env` use and Community Cloud secrets without committing credentials. |
 | Validation and tests | Pydantic + pytest with mocked providers | Keeps validated tool schemas and quota-free tests. |
@@ -54,14 +54,16 @@ Streamlit Community Cloud (app.py)
   |-- conversation list and chat UI
   |-- upload limits and in-memory chart display
   |
-  +--> config.py: st.secrets in Cloud; environment/.env locally
+  +--> config.py: st.secrets in Cloud; catches StreamlitSecretNotFoundError
+  |                (Streamlit 1.68.0) and falls back to environment/.env
   |
   +--> agent.py: bounded hand-written loop + hand-written tool schemas
   |      |-- CSV/XLSX tools: pandas, scikit-learn, matplotlib
   |      |-- document tools: list, full-text search, section retrieval
   |      +--> llm.py: Gemini primary/fallback, optional Groq
   |
-  +--> storage.py (psycopg, parameterized SQL)
+  +--> storage.py (psycopg, parameterized SQL; pooled DATABASE_URL,
+  |                reconnect/retry after idle, prepare_threshold=None)
          |
          v
        Neon Postgres
@@ -97,8 +99,11 @@ add a migration framework or ORM for this project. The proposed tables are:
 | `documents` | `id` UUID primary key, `conversation_id` FK, `name`, `type`, `size_bytes`, `status`, `created_at`, nullable `binary_content` BYTEA. Retain the original only for accepted small CSV/XLSX uploads. |
 | `document_chunks` | `id` BIGSERIAL, `document_id` FK, `chunk_index`, `text`, nullable `page_number`, `position`, and `search_vector` TSVECTOR with a GIN index. `position` supports paragraph/section/line references where page numbers do not exist. |
 
-Use parameterized psycopg queries for all values. Create tables/indexes only
-from the checked-in `schema.sql`; never interpolate user text into SQL.
+Use parameterized psycopg queries for all values. Use Neon's pooled
+`DATABASE_URL` (hostname ends in `-pooler`), reconnect and retry on the first
+use after idle, and set psycopg's `prepare_threshold=None` if prepared-statement
+errors appear. Create tables/indexes only from the checked-in `schema.sql`;
+never interpolate user text into SQL.
 
 ## 5. Data and upload boundaries
 
@@ -192,27 +197,29 @@ datalyst_istadproj/
 ```
 
 The `.streamlit/secrets.toml.example` contents are documented in
-[API_SETUP.md](API_SETUP.md). The real `.streamlit/secrets.toml` is local-only.
-The current `.gitignore` already excludes `.env`; add the secrets file rule
-before creating that file (see the migration phases).
+[API_SETUP.md](API_SETUP.md). The real `.streamlit/secrets.toml` is local-only
+and ignored by `.gitignore`; `.env` is also ignored. Keep both out of Git.
 
 ## 8. Free deployment and verified platform constraints
 
 Deploy from GitHub with Community Cloud, select the repository, branch, and
 root `app.py` entrypoint. Keep a single root `requirements.txt` with exact
-versions of the tested direct dependencies. Choose Python 3.11 to match the
-current project environment; Community Cloud currently defaults to Python 3.12
-and lets you choose a supported version in Advanced settings. Re-test on the
-chosen version before deployment.
+versions of the tested direct dependencies. The local `venv` is Python
+**3.11.9**. In Advanced settings, the Community Cloud **Python version dropdown
+must match it** by selecting Python **3.11**; the dropdown selects the
+major/minor series, while the local patch version is 3.11.9. Community Cloud
+currently defaults to Python 3.12. Re-test on the selected version before
+deployment.
 
 Current Community Cloud documentation says:
 
 - Apps without traffic sleep after **12 hours**. A viewer can wake one from the
   sleeping page; allow startup time before a demo.
-- The resource page lists approximate ranges last explicitly dated **February
+- The resource page lists approximate ranges explicitly dated **February
   2024**: CPU 0.078–2 cores, memory 690 MB–2.7 GB, and storage up to 50 GB.
-  The page warns limits may change without notice; these are not guaranteed
-  allocations and I could not verify a newer published per-app guarantee.
+  These are February 2024 figures and may have changed. The page warns limits
+  may change without notice; these are not guaranteed allocations and I could
+  not verify a newer published per-app guarantee.
 - Community Cloud runs apps in the United States. A process/container restart
   is not durable storage; use Postgres for anything that must survive.
 - Only one private app is allowed at a time. A private-repository deployment
@@ -231,13 +238,18 @@ Current Community Cloud documentation says:
   regenerate after reload if needed.
 - Neon free tier currently includes 100 CU-hours per project/month, 1 GB Postgres
   storage per project (20 GB total per account), and 5 GB public network egress
-  per project/month. Neon free computes scale to zero after 5 minutes idle and
-  have no uptime SLA. Large stored files/chunks can exhaust the storage budget.
+  per project/month. `DATABASE_URL` must be Neon's pooled connection string
+  (hostname ends in `-pooler`), not the direct string. Neon free computes scale
+  to zero after 5 minutes idle and have no uptime SLA, so storage code must
+  reconnect and retry on the first use after idle. If prepared-statement errors
+  appear through the pooler, set psycopg's `prepare_threshold=None`. Large
+  stored files/chunks can exhaust the storage budget.
 - Gemini free-tier access is limited to certain models; rate limits depend on
-  model/project and change. Gemini's pricing page says free-tier content may
-  be used to improve products. Do not send confidential or sensitive documents
-  to free model tiers. Confirm Groq's current free-tier data handling and quotas
-  before using it with private documents.
+  model/project and change. Gemini's pricing and terms pages say free-tier
+  content may be used to improve Google products and may be reviewed by humans.
+  Upload only public or sample files; do not send confidential or sensitive
+  documents to free model tiers. Confirm Groq's current free-tier data handling
+  and quotas before using it with private documents.
 - A shared password is a lightweight demo barrier, not real authentication.
   If the app is public, anyone who learns the password can spend the shared
   model quota and submit data. Prefer Community Cloud's private-app access
@@ -249,9 +261,19 @@ Current Community Cloud documentation says:
 ## 9. Migration plan (each phase has a runnable check)
 
 1. **Freeze the baseline and deployment setup.** Pin the exact direct package
-   versions that pass locally, add only the required parsing/database packages,
-   add `.streamlit/secrets.toml` and `.env` to `.gitignore`, and create the
-   secrets template. Run `python -m pip install -r requirements.txt`,
+   versions that pass locally; keep `.streamlit/secrets.toml` and `.env`
+   ignored and keep `.streamlit/secrets.toml.example` as the template. Confirm
+   the local `venv` is Python 3.11.9 and that the Community Cloud Python version
+   dropdown is set to match it (Python 3.11). Confirm `config.py` catches
+   `StreamlitSecretNotFoundError` (Streamlit 1.68.0) and falls back to
+   environment variables and `.env`, the README and Streamlit sidebar privacy
+   note say free-tier Gemini content may be used to improve Google products and
+   may be reviewed by humans and that only public or sample files should be
+   uploaded, and the Community Cloud resource numbers are recorded as February
+   2024 figures that may have changed. Document that `DATABASE_URL` must be Neon's
+   pooled (`-pooler`) connection string, with reconnect/retry on first use
+   after idle and psycopg `prepare_threshold=None` if prepared-statement errors
+   appear. Run `python -m pip install -r requirements.txt`,
    `python -m pytest -q`, and `streamlit run app.py`.
 2. **Add Neon persistence.** Create the four tables/indexes in `schema.sql`,
    add small `storage.py` methods, and implement local/cloud configuration
@@ -300,15 +322,21 @@ is removed in this documentation-only step.
 
 ## 11. Sources and limits checked
 
-Checked 2026-12-16:
+Checked 2026-12-17:
 
 - [Community Cloud deployment](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy)
 - [Community Cloud app dependencies and Python versions](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/app-dependencies)
 - [Community Cloud secrets](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
 - [Community Cloud app limits and hibernation](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app)
 - [Community Cloud sharing and private apps](https://docs.streamlit.io/deploy/streamlit-community-cloud/share-your-app)
+- [Streamlit secrets management](https://docs.streamlit.io/develop/concepts/connections/secrets-management)
 - [Neon current plans and free limits](https://neon.com/docs/introduction/plans)
+- [Neon connection pooling](https://neon.com/docs/connect/connection-pooling)
+- [Neon scale to zero](https://neon.com/docs/introduction/scale-to-zero)
+- [Neon configuring scale to zero](https://neon.com/docs/guides/scale-to-zero-guide)
+- [Neon compute lifecycle](https://neon.com/docs/introduction/compute-lifecycle)
 - [Neon Python/psycopg connection guide](https://neon.com/docs/guides/python)
 - [Gemini embedding models](https://ai.google.dev/gemini-api/docs/embeddings)
 - [Gemini pricing and free-tier terms](https://ai.google.dev/gemini-api/docs/pricing)
+- [Gemini API terms](https://ai.google.dev/gemini-api/docs/terms)
 - [Gemini rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)

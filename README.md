@@ -9,18 +9,19 @@ The app never lets the model write or execute arbitrary Python code.
 
 ## Setup
 
-Requirements: Python 3.11 or newer.
+Requirements: Python 3.11.9 (matching the local `venv`; the Community Cloud
+Python version dropdown must match it).
 
 From the project root in Windows PowerShell:
 
 ```powershell
 python -m venv venv
 venv\Scripts\Activate.ps1
-python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env
+python -m pip install -r backend\requirements-dev.txt
+Copy-Item backend\.env.example backend\.env
 ```
 
-Edit `.env` and add:
+Edit `backend\.env` and add:
 
 - `GEMINI_API_KEY`
 - `GEMINI_MODEL` for the primary model
@@ -34,52 +35,65 @@ The model names and base URLs should be current provider values. See
 Check both configured models without using the app:
 
 ```powershell
-venv\Scripts\python.exe check_keys.py
+venv\Scripts\python.exe backend\check_keys.py
 ```
 
 ## Run the app
 
+Streamlit UI:
+
 ```powershell
-venv\Scripts\python.exe -m streamlit run app.py
+venv\Scripts\python.exe -m streamlit run backend\app.py
 ```
 
 Upload a CSV in the sidebar or use the included fake sample dataset. Enter a
 question in the chat box. Tool calls and chart paths appear in the expandable
 tool-call section.
 
+## Data privacy
+
+Free-tier Gemini content may be used to improve Google products and may be
+reviewed by humans. Upload only public or sample files. Do not upload
+sensitive, confidential, or personal data.
+
+## React + FastAPI version
+
+A separate React + Tailwind frontend is available in [frontend](frontend/README.md).
+It uses the Python analysis engine and FastAPI API in `backend/`.
+
 ## Run tests
 
 Run the full mocked test suite:
 
 ```powershell
-venv\Scripts\python.exe -m pytest -q
+venv\Scripts\python.exe -m pytest backend\tests -q
 ```
 
 Run one test file:
 
 ```powershell
-venv\Scripts\python.exe -m pytest tests/test_tools.py -q
+venv\Scripts\python.exe -m pytest backend\tests\test_tools.py -q
 ```
 
-`requirements-dev.txt` installs the pinned runtime requirements plus pytest.
+`backend\requirements-dev.txt` installs the pinned runtime requirements plus pytest.
 The tests use mocked LLM calls and do not consume API quota.
 
 ## Run evaluations
 
-The eval script loads `evals/cases.json`, runs the agent on the included sample
-CSV, and saves a timestamped JSON result under `evals/results/`.
+The eval script loads `backend\evals\cases.json`, runs the agent on the included sample
+CSV, and saves a timestamped JSON result under `backend\evals\results\`.
 
 Run one case with the default provider order:
 
 ```powershell
-venv\Scripts\python.exe evals/run_evals.py --provider auto --limit 1
+venv\Scripts\python.exe backend\evals\run_evals.py --provider auto --limit 1
 ```
 
 Prefer Groq for an evaluation or prompt run:
 
 ```powershell
-venv\Scripts\python.exe evals/run_evals.py --provider groq
-venv\Scripts\python.exe run_prompts.py --provider groq
+venv\Scripts\python.exe backend\evals\run_evals.py --provider groq
+venv\Scripts\python.exe backend\run_prompts.py --provider groq
 ```
 
 The script prints tool-selection accuracy, answer accuracy, average rounds,
@@ -87,27 +101,30 @@ and error count. It does not cache responses.
 
 ## Run prompt examples
 
-Edit the question list in `run_prompts.py`, then run:
+Edit the question list in `backend\run_prompts.py`, then run:
 
 ```powershell
-venv\Scripts\python.exe run_prompts.py
+venv\Scripts\python.exe backend\run_prompts.py
 ```
 
 Choose a preferred provider with `--provider gemini`, `--provider groq`, or
 `--provider auto` (the configured order):
 
 ```powershell
-venv\Scripts\python.exe run_prompts.py --provider groq
+venv\Scripts\python.exe backend\run_prompts.py --provider groq
 ```
 
-The script writes its transcript to the local, git-ignored `run_results.md`.
+The script writes its transcript to the local, git-ignored `backend\run_results.md`.
 Additional build and debugging prompt templates are in [examples/prompts.md](examples/prompts.md).
 
 ## Architecture overview
 
+- `backend/`: Python analysis engine (`agent.py`, `tools.py`, `llm.py`, `config.py`), Streamlit UI (`app.py`), FastAPI API (`api.py`, `chat_store.py`, `document_utils.py`), tests, evals, and sample data.
+- `frontend/`: React + Vite + Tailwind UI (`src/`).
+
 The agent loop has four main steps:
 
-1. `app.py` collects the CSV and question.
+1. `backend\app.py` (or `backend\api.py`) collects the CSV and question.
 2. `agent.py` adds the system prompt, history, and question to a message list.
 3. `call_llm()` tries the configured providers in `PROVIDER_ORDER`. On HTTP
    429, 5xx, or timeout, it retries the current attempt once before continuing.
