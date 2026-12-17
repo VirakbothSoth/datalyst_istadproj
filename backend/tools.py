@@ -2,6 +2,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 from pydantic import ValidationError
@@ -25,7 +28,7 @@ from schemas import (
 
 
 MAX_RESULT_ROWS = 20
-OUTPUT_DIR = Path("outputs")
+OUTPUT_DIR = Path(__file__).resolve().parent / "outputs"
 
 
 @dataclass

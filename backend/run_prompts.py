@@ -17,7 +17,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", choices=["gemini", "groq", "auto"], default="auto")
     provider = parser.parse_args().provider
-    dataframe = load_csv("sample_data/sample_sales.csv")
+    BACKEND_ROOT = Path(__file__).resolve().parent
+    dataframe = load_csv(BACKEND_ROOT / "sample_data" / "sample_sales.csv")
     output = ["# Prompt Run Results", ""]
     for index, question in enumerate(QUESTIONS):
         print(f"\nQuestion: {question}")
@@ -39,8 +40,9 @@ def main():
             output.extend([f"**Provider/model:** {provider} / unknown", "", f"**Error:** {error}", ""])
         if index < len(QUESTIONS) - 1:
             time.sleep(5)
-    Path("run_results.md").write_text("\n".join(output), encoding="utf-8")
-    print("\nSaved results to run_results.md")
+    results_path = BACKEND_ROOT / "run_results.md"
+    results_path.write_text("\n".join(output), encoding="utf-8")
+    print(f"\nSaved results to {results_path}")
 
 
 if __name__ == "__main__":

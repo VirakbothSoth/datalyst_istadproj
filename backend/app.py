@@ -55,6 +55,11 @@ if "messages" not in st.session_state:
 def load_dataframe():
     st.sidebar.subheader("Your data")
     st.sidebar.caption("Upload a CSV or start with the included sample.")
+    st.sidebar.warning(
+        "Privacy: Free-tier Gemini content may be used to improve Google "
+        "products and may be reviewed by humans. Upload only public or "
+        "sample files."
+    )
     uploaded = st.sidebar.file_uploader(
         "Upload a CSV",
         type=["csv"],
@@ -69,7 +74,7 @@ def load_dataframe():
             return None
     elif "dataframe" not in st.session_state:
         st.session_state.dataframe = load_csv(
-            "sample_data/sample_sales.csv"
+            Path(__file__).resolve().parent / "sample_data" / "sample_sales.csv"
         )
         st.session_state.dataset_source = "Sample sales data"
 

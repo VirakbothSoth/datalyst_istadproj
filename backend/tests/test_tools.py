@@ -24,7 +24,7 @@ from tools import (
 
 
 def load_sample_data():
-    return load_csv("sample_data/sample_sales.csv")
+    return load_csv(Path(__file__).resolve().parents[1] / "sample_data" / "sample_sales.csv")
 
 
 def test_describe_dataset_normal_case():

@@ -1,0 +1,15 @@
+openai==3.68.0
+pandas==3.1.2
+numpy==2.4.6
+scikit-learn==1.9.1
+matplotlib==3.11.2
+pydantic==2.14.4
+python-dotenv==1.2.4
+streamlit==1.68.0
+fastapi==0.116.1
+starlette==0.47.3
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+psycopg[binary]>=3.2,<4
+pypdf>=5,<7
+python-docx>=1.1,<2

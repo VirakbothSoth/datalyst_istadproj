@@ -1,10 +1,13 @@
 import os
+from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
 from streamlit.errors import StreamlitSecretNotFoundError
 
 
+# Load local .env values into the environment before reading settings.
+load_dotenv(Path(__file__).resolve().parent / ".env")
 load_dotenv()
 
 
@@ -12,10 +15,14 @@ def _read_secret(name, default=None):
     try:
         return st.secrets.get(name, default)
     except StreamlitSecretNotFoundError:
+        # Streamlit 1.68.0 raises this when no secrets.toml exists.
+        # Setting lookup falls back to environment variables loaded from .env.
         return default
 
 
 def _get_setting(name, default=None):
+    # Environment values, including those loaded from .env, take precedence;
+    # if none is set, try Streamlit secrets.
     value = os.getenv(name)
     if value is not None:
         return value
@@ -45,6 +52,10 @@ PROVIDER_ORDER = _get_setting(
 ) or "gemini:primary,gemini:fallback,groq"
 DATABASE_URL = _get_setting("DATABASE_URL")
 APP_PASSWORD = _get_setting("APP_PASSWORD")
+CORS_ORIGINS = _get_setting(
+    "CORS_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+) or "http://localhost:5173,http://127.0.0.1:5173"
 EMBEDDING_MODEL = _get_setting("EMBEDDING_MODEL")
 MAX_AGENT_ITERATIONS = int(_get_setting("MAX_AGENT_ITERATIONS", "6") or "6")
 LOG_LEVEL = _get_setting("LOG_LEVEL", "INFO") or "INFO"

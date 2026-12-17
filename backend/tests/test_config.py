@@ -23,3 +23,12 @@ def test_streamlit_secret_is_used_when_environment_is_missing(monkeypatch):
     )
 
     assert config._get_setting("DATABASE_URL") == "postgresql://example"
+
+
+def test_parse_cors_origins_strips_whitespace_and_trailing_slash():
+    import api
+
+    assert api._parse_cors_origins(
+        " https://app.example.com/ , http://localhost:5173 "
+    ) == ["https://app.example.com", "http://localhost:5173"]
+
