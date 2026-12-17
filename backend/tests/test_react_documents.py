@@ -48,3 +48,47 @@ def test_reject_pdf_without_selectable_text():
 
     with pytest.raises(ValueError, match="no selectable text"):
         extract_document_text("scan.pdf", output.getvalue())
+
+
+def test_ensure_sample_document_deduplicates_existing_samples(monkeypatch):
+    import chat_store
+
+    executed = []
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            executed.append((" ".join(sql.split()), params))
+
+        def fetchall(self):
+            last_sql = executed[-1][0]
+            if "WHERE fingerprint = ANY" in last_sql:
+                return [
+                    {"id": "11111111-1111-1111-1111-111111111111", "name": "Sample sales data.csv"},
+                    {"id": "22222222-2222-2222-2222-222222222222", "name": "Sample sales data.csv"},
+                ]
+            return [
+                {
+                    "id": "11111111-1111-1111-1111-111111111111",
+                    "name": "Sample sales data.csv",
+                    "mime_type": "text/csv",
+                    "fingerprint": "lf-hash",
+                    "size_bytes": 120,
+                    "created_at": None,
+                }
+            ]
+
+    monkeypatch.setattr(chat_store, "_run", lambda op: op(FakeCursor()))
+
+    rows = chat_store.ensure_sample_document(
+        name="Sample sales data.csv",
+        mime_type="text/csv",
+        raw_fingerprint="crlf-hash",
+        normalized_fingerprint="lf-hash",
+        file_data=b"a,b\n1,2\n",
+        extracted_text="a: 1, b: 2",
+    )
+
+    assert len(rows) == 1
+    assert any("DELETE FROM datalyst_documents WHERE id = ANY" in sql for sql, _ in executed)
+    assert not any("INSERT INTO datalyst_documents" in sql for sql, _ in executed)
+

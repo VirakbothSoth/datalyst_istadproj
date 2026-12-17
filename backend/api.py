@@ -26,14 +26,23 @@ from tools import load_csv  # noqa: E402
 from document_utils import extract_document_text  # noqa: E402
 from chat_store import (  # noqa: E402
     ChatStoreError,
+    ensure_sample_document,
     get_conversation,
     get_document_file,
     get_documents,
     list_conversations,
-    list_documents,
     save_document,
     save_turn,
 )
+
+SAMPLE_DOCUMENT_NAME = "Sample sales data.csv"
+
+
+def _sample_fingerprints(sample_content: bytes) -> tuple[str, str]:
+    """Return raw and LF-normalized SHA-256 digests so CRLF/LF checkouts match."""
+    raw = sha256(sample_content).hexdigest()
+    normalized = sha256(sample_content.replace(b"\r\n", b"\n")).hexdigest()
+    return raw, normalized
 
 def _parse_cors_origins(raw: str) -> list[str]:
     return [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
@@ -186,26 +195,25 @@ def providers(_token: str = Depends(require_session)):
 @app.get("/api/documents")
 def documents(_token: str = Depends(require_session)):
     try:
-        saved_documents = list_documents()
         sample_path = PROJECT_ROOT / "sample_data" / "sample_sales.csv"
         sample_content = sample_path.read_bytes()
-        sample_fingerprint = sha256(sample_content).hexdigest()
-        sample_document = next(
-            (item for item in saved_documents if item["fingerprint"] == sample_fingerprint),
-            None,
+        raw_fingerprint, normalized_fingerprint = _sample_fingerprints(sample_content)
+        saved_documents = ensure_sample_document(
+            name=SAMPLE_DOCUMENT_NAME,
+            mime_type="text/csv",
+            raw_fingerprint=raw_fingerprint,
+            normalized_fingerprint=normalized_fingerprint,
+            file_data=sample_content,
+            extracted_text=extract_document_text(sample_path.name, sample_content),
         )
-        if sample_document is None or sample_document["name"] != "Sample sales data.csv":
-            save_document(
-                name="Sample sales data.csv",
-                mime_type="text/csv",
-                fingerprint=sample_fingerprint,
-                file_data=sample_content,
-                extracted_text=extract_document_text(sample_path.name, sample_content),
-            )
-            saved_documents = list_documents()
+        sample_fingerprints = {raw_fingerprint, normalized_fingerprint}
         return {
             "documents": [
-                {**item, "is_default": item["fingerprint"] == sample_fingerprint}
+                {
+                    **item,
+                    "is_default": item["fingerprint"] in sample_fingerprints
+                    or item["name"] == SAMPLE_DOCUMENT_NAME,
+                }
                 for item in saved_documents
             ]
         }
@@ -236,11 +244,12 @@ async def upload_document(file: Annotated[UploadFile, File()], _token: str = Dep
             raise HTTPException(status_code=400, detail=f"Could not read that CSV: {error}") from error
 
     mime_type = mimetypes.guess_type(name)[0] or file.content_type or "application/octet-stream"
+    fingerprint = sha256(content).hexdigest()
     try:
         document = save_document(
             name=name,
             mime_type=mime_type,
-            fingerprint=sha256(content).hexdigest(),
+            fingerprint=fingerprint,
             file_data=content,
             extracted_text=extracted_text,
         )
@@ -253,7 +262,7 @@ async def upload_document(file: Annotated[UploadFile, File()], _token: str = Dep
         DATASETS[dataset_id] = {
             "name": name,
             "frame": frame,
-            "fingerprint": sha256(content).hexdigest(),
+            "fingerprint": fingerprint,
         }
         dataset = dataset_preview(dataset_id)
     return {"document": document, "dataset": dataset}
@@ -339,11 +348,14 @@ def conversation(conversation_id: str, _token: str = Depends(require_session)):
 def use_sample(_request: DatasetRequest, _token: str = Depends(require_session)):
     dataset_id = str(uuid4())
     sample_path = PROJECT_ROOT / "sample_data" / "sample_sales.csv"
+    sample_bytes = sample_path.read_bytes()
+    raw_fingerprint, normalized_fingerprint = _sample_fingerprints(sample_bytes)
     frame = load_csv(sample_path)
     DATASETS[dataset_id] = {
         "name": "Sample sales data",
         "frame": frame,
-        "fingerprint": sha256(sample_path.read_bytes()).hexdigest(),
+        "fingerprint": normalized_fingerprint,
+        "alt_fingerprints": {raw_fingerprint, normalized_fingerprint},
     }
     return dataset_preview(dataset_id)
 
@@ -386,7 +398,8 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
         raise HTTPException(status_code=503, detail=str(error)) from error
     if request.conversation_id and stored_conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
-    if stored_conversation and not document_ids and stored_conversation["dataset_fingerprint"] != entry["fingerprint"]:
+    valid_fingerprints = {entry["fingerprint"], *entry.get("alt_fingerprints", ())}
+    if stored_conversation and not document_ids and stored_conversation["dataset_fingerprint"] not in valid_fingerprints:
         raise HTTPException(
             status_code=409,
             detail=f"Upload the original dataset, {stored_conversation['dataset_name']}, to continue this chat.",

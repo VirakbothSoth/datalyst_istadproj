@@ -173,6 +173,71 @@ def save_document(*, name: str, mime_type: str, fingerprint: str, file_data: byt
     return _run(save)
 
 
+SAMPLE_DOCUMENT_NAMES = ("Sample sales data.csv", "sample_sales.csv")
+
+
+def ensure_sample_document(
+    *,
+    name: str,
+    mime_type: str,
+    raw_fingerprint: str,
+    normalized_fingerprint: str,
+    file_data: bytes,
+    extracted_text: str,
+) -> list[dict[str, Any]]:
+    """Seed the default sample CSV once and remove any duplicate sample rows."""
+    document_id = uuid4()
+
+    def ensure(cursor):
+        cursor.execute(
+            """
+            SELECT id, name
+            FROM datalyst_documents
+            WHERE fingerprint = ANY(%s) OR name = ANY(%s)
+            ORDER BY created_at ASC, id ASC
+            """,
+            ([raw_fingerprint, normalized_fingerprint], list(SAMPLE_DOCUMENT_NAMES)),
+        )
+        matches = cursor.fetchall()
+        if matches:
+            keeper = matches[0]
+            if keeper["name"] != name:
+                cursor.execute(
+                    "UPDATE datalyst_documents SET name = %s WHERE id = %s",
+                    (name, keeper["id"]),
+                )
+            duplicate_ids = [row["id"] for row in matches[1:]]
+            if duplicate_ids:
+                cursor.execute(
+                    "DELETE FROM datalyst_documents WHERE id = ANY(%s)",
+                    (duplicate_ids,),
+                )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO datalyst_documents (id, name, mime_type, fingerprint, file_data, extracted_text)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (fingerprint) DO UPDATE SET name = EXCLUDED.name
+                """,
+                (document_id, name, mime_type, normalized_fingerprint, file_data, extracted_text),
+            )
+
+        cursor.execute(
+            """
+            SELECT id, name, mime_type, fingerprint, octet_length(file_data) AS size_bytes, created_at
+            FROM datalyst_documents
+            ORDER BY created_at DESC
+            LIMIT 200
+            """
+        )
+        rows = cursor.fetchall()
+        for row in rows:
+            row["id"] = str(row["id"])
+        return rows
+
+    return _run(ensure)
+
+
 def list_conversations() -> list[dict[str, Any]]:
     def query(cursor):
         cursor.execute(
