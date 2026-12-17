@@ -1,0 +1,889 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { ArrowUp, ChevronDown, Plus } from "lucide-react";
+import remarkGfm from "remark-gfm";
+import bgImage from "../bg.jpg";
+
+const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+const API = `${API_BASE}/api`;
+
+function resolveChartUrl(chartUrl, token) {
+  const path = chartUrl.startsWith("/api/")
+    ? `${API_BASE}${chartUrl}`
+    : `${API}${chartUrl.startsWith("/") ? chartUrl : `/${chartUrl}`}`;
+  return `${path}?access_token=${encodeURIComponent(token)}`;
+}
+const suggestions = [
+  { label: "Summarize This Dataset", prompt: "Give me a quick summary of this dataset." },
+  { label: "Find a Trend", prompt: "What trends stand out in this dataset?" },
+  { label: "Compare Categories", prompt: "What is the average price for each category?" },
+];
+
+async function api(path, token, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${API}${path}`, { ...options, headers });
+  const payload = response.headers.get("content-type")?.includes("application/json") ? await response.json() : null;
+  if (!response.ok) throw new Error(payload?.detail || "Something went wrong. Please try again.");
+  return payload;
+}
+
+export default function App() {
+  const [token, setToken] = useState(() => sessionStorage.getItem("datalyst-token"));
+  const [passwordRequired, setPasswordRequired] = useState(true);
+  const [password, setPassword] = useState("");
+  const [dataset, setDataset] = useState(null);
+  const [providers, setProviders] = useState([]);
+  const [provider, setProvider] = useState("auto");
+  const [messages, setMessages] = useState([]);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [conversations, setConversations] = useState([]);
+  const [activeConversationId, setActiveConversationId] = useState(null);
+  const [activeConversation, setActiveConversation] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [viewMode, setViewMode] = useState("chat");
+  const [documents, setDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [openedCsv, setOpenedCsv] = useState(null);
+  const [openedCsvLoading, setOpenedCsvLoading] = useState(false);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState([]);
+  const [attachmentOpen, setAttachmentOpen] = useState(false);
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const documentInput = useRef(null);
+  const bottomRef = useRef(null);
+
+  const loadSample = useCallback(async (activeToken) => {
+    setError("");
+    try {
+      const result = await api("/datasets/sample", activeToken, { method: "POST", body: JSON.stringify({}) });
+      setDataset(result);
+      setMessages([]);
+      setActiveConversationId(null);
+      setActiveConversation(null);
+    } catch (err) { setError(err.message); }
+  }, []);
+
+  async function refreshConversations(activeToken = token) {
+    const result = await api("/conversations", activeToken);
+    setConversations(result.conversations);
+    return result.conversations;
+  }
+
+  async function refreshDocuments(activeToken = token) {
+    setDocumentsLoading(true);
+    try {
+      const result = await api("/documents", activeToken);
+      setDocuments(result.documents);
+      return result.documents;
+    } finally { setDocumentsLoading(false); }
+  }
+
+  async function selectConversation(conversationId, activeToken = token) {
+    setChatLoading(true);
+    setError("");
+    try {
+      const result = await api(`/conversations/${conversationId}`, activeToken);
+      setActiveConversationId(result.id);
+      setActiveConversation(result);
+      setMessages(result.messages);
+      const lastUserMessage = [...result.messages].reverse().find((message) => message.role === "user");
+      setSelectedDocumentIds(lastUserMessage?.document_ids || []);
+    } catch (err) { setError(err.message); }
+    finally { setChatLoading(false); }
+  }
+
+  function startNewChat() {
+    setActiveConversationId(null);
+    setActiveConversation(null);
+    setMessages([]);
+    setSelectedDocumentIds([]);
+    setAttachmentOpen(false);
+    setChatLoading(false);
+    setError("");
+  }
+
+  useEffect(() => {
+    fetch(`${API}/config`)
+      .then((r) => r.json())
+      .then((v) => setPasswordRequired(v.password_required))
+      .catch(() => setError("Could not reach the API. Start the backend, then refresh this page."));
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    sessionStorage.setItem("datalyst-token", token);
+    api("/providers", token)
+      .then((data) => setProviders(data.providers))
+      .catch((err) => {
+        sessionStorage.removeItem("datalyst-token");
+        setToken(null);
+        setError(err.message);
+      });
+    setChatLoading(true);
+    loadSample(token).then(async () => {
+      try {
+        const [history] = await Promise.all([
+          refreshConversations(token),
+          refreshDocuments(token),
+        ]);
+        if (history.length > 0) await selectConversation(history[0].id, token);
+      } catch (err) { setError(err.message); }
+      finally { setChatLoading(false); }
+    });
+  }, [token, loadSample]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, busy]);
+
+  async function signIn(event) {
+    event.preventDefault();
+    setAuthBusy(true);
+    setError("");
+    try {
+      const result = await api("/login", null, { method: "POST", body: JSON.stringify({ password }) });
+      setToken(result.token);
+      setPassword("");
+    } catch (err) { setError(err.message); }
+    finally { setAuthBusy(false); }
+  }
+
+  async function uploadDocument(file) {
+    if (!file || !token) return;
+    setDocumentBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const result = await api("/documents", token, { method: "POST", body: form });
+      const document = result.document;
+      setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
+      if (result.dataset) {
+        setDataset(result.dataset);
+        setMessages([]);
+        setActiveConversationId(null);
+        setActiveConversation(null);
+        setSelectedDocumentIds([]);
+      } else {
+        setSelectedDocumentIds((current) => current.includes(document.id) ? current : [...current, document.id]);
+      }
+      setViewMode("chat");
+      setAttachmentOpen(false);
+    } catch (err) { setError(err.message); }
+    finally {
+      setDocumentBusy(false);
+      if (documentInput.current) documentInput.current.value = "";
+    }
+  }
+
+  function toggleDocumentReference(documentId) {
+    setSelectedDocumentIds((current) => current.includes(documentId)
+      ? current.filter((id) => id !== documentId)
+      : [...current, documentId]);
+  }
+
+  async function openCsvDocument(document) {
+    setOpenedCsvLoading(true);
+    setError("");
+    try {
+      const result = await api(`/documents/${document.id}/open`, token, { method: "POST" });
+      setOpenedCsv(result);
+      setViewMode("documents");
+      setAttachmentOpen(false);
+    } catch (err) { setError(err.message); }
+    finally { setOpenedCsvLoading(false); }
+  }
+
+  function useOpenedCsvInChat() {
+    if (!openedCsv?.dataset) return;
+    setDataset(openedCsv.dataset);
+    setViewMode("chat");
+    startNewChat();
+  }
+
+  async function submitQuestion(value = question) {
+    const prompt = value.trim();
+    if (!prompt || !dataset || busy) return;
+    const next = [...messages, { role: "user", content: prompt }];
+    setMessages(next);
+    setQuestion("");
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api("/chat", token, {
+        method: "POST",
+        body: JSON.stringify({
+          dataset_id: dataset.id,
+          conversation_id: activeConversationId,
+          document_ids: selectedDocumentIds,
+          question: prompt,
+          provider,
+        }),
+      });
+      setActiveConversationId(result.conversation_id);
+      setActiveConversation((current) => current || {
+        id: result.conversation_id,
+        title: prompt.trim().slice(0, 100),
+        dataset_name: result.dataset_name,
+        dataset_fingerprint: result.dataset_fingerprint,
+      });
+      setMessages([...next, { role: "assistant", content: result.answer, ...result, animate: true }]);
+      try { await refreshConversations(token); } catch (err) { setError(err.message); }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
+  async function signOut() {
+    try { await api("/logout", token, { method: "POST" }); } catch { /* Local session is still cleared. */ }
+    sessionStorage.removeItem("datalyst-token");
+    setToken(null);
+    setDataset(null);
+    setMessages([]);
+    setConversations([]);
+    setDocuments([]);
+    setOpenedCsv(null);
+    setSelectedDocumentIds([]);
+    setViewMode("chat");
+    setActiveConversationId(null);
+    setActiveConversation(null);
+    setSettingsOpen(false);
+    setAttachmentOpen(false);
+  }
+
+  const background = { backgroundImage: `url(${bgImage})` };
+  const orderedDocuments = [...documents].sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
+  const datasetMatchesConversation = selectedDocumentIds.length > 0 || !activeConversation || activeConversation.dataset_fingerprint === dataset?.fingerprint;
+
+  if (passwordRequired && !token) {
+    return (
+      <main className="auth-screen">
+        <div className="scene-bg" style={background} aria-hidden="true" />
+        <div className="auth-shade" aria-hidden="true" />
+        <div className="auth-content">
+          <div className="auth-brand">
+            <span className="brand-word">Datalyst</span>
+          </div>
+          <section className="auth-panel">
+            <p className="section-label">Private Workspace</p>
+            <h1>Ask Your Data Better Questions.</h1>
+            <p className="auth-sub">
+              Upload a CSV, explore patterns, and get answers from a controlled analysis engine.
+            </p>
+            <form className="login-form" onSubmit={signIn}>
+              <label htmlFor="password">Workspace Password</label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Enter password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <button className="primary-button" type="submit" disabled={authBusy}>
+                {authBusy ? "Checking..." : "Continue"}
+              </button>
+            </form>
+            <p className="auth-privacy">
+              Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.
+            </p>
+          </section>
+          <p className="auth-foot">Datalyst · Data Analysis Workspace</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (!token) {
+    return (
+      <main className="auth-screen">
+        <div className="scene-bg" style={background} aria-hidden="true" />
+        <div className="auth-shade" aria-hidden="true" />
+        <div className="auth-content">
+          <div className="auth-brand">
+            <span className="brand-word">Datalyst</span>
+          </div>
+          <section className="auth-panel">
+            <p className="section-label">Configuration Needed</p>
+            <h1>Workspace Password Required.</h1>
+            <p className="auth-sub">
+              Set a non-empty <code>APP_PASSWORD</code> in the project <code>.env</code> file, then restart the API server.
+            </p>
+            {error && <p className="form-error" role="alert">{error}</p>}
+          </section>
+          <p className="auth-foot">Datalyst · Data Analysis Workspace</p>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <aside className="workspace" aria-label="Chat History and Settings">
+        <div className="workspace-top">
+          <span className="brand-word">Datalyst</span>
+          <div className="workspace-view-switch" role="tablist" aria-label="Workspace View">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "chat"}
+              className={viewMode === "chat" ? "is-active" : ""}
+              onClick={() => { setViewMode("chat"); setAttachmentOpen(false); }}
+            >
+              Chat
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "documents"}
+              className={viewMode === "documents" ? "is-active" : ""}
+              onClick={() => { setViewMode("documents"); setAttachmentOpen(false); }}
+            >
+              Uploaded Documents
+            </button>
+          </div>
+        </div>
+        <div className="workspace-body">
+          <section className="chat-history">
+            <div className="section-row">
+              <span className="section-label">Chat History</span>
+              <button
+                className="new-chat-button"
+                type="button"
+                onClick={startNewChat}
+                aria-label="New Chat"
+                title="New Chat"
+              >
+                <Plus size={24} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="conversation-list">
+              {conversations.length === 0 ? (
+                <p className="empty-history">Your Saved Chats Will Appear Here.</p>
+              ) : conversations.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`conversation-item ${item.id === activeConversationId ? "is-active" : ""}`}
+                  onClick={() => selectConversation(item.id)}
+                  title={item.title}
+                >
+                  <span>{item.title}</span>
+                  <small>{item.dataset_name}</small>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <button
+              className="settings-toggle"
+              type="button"
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-expanded={settingsOpen}
+            >
+              <span>Settings</span>
+              <ChevronDown className="settings-chevron" size={17} aria-hidden="true" />
+            </button>
+            {settingsOpen && (
+              <div className="settings-content">
+                <section className="workspace-section">
+                  <label className="section-label" htmlFor="provider-select">Preferred Model</label>
+                  <select
+                    id="provider-select"
+                    className="select-input"
+                    value={provider}
+                    onChange={(e) => setProvider(e.target.value)}
+                  >
+                    <option value="auto">Auto - Configured Order</option>
+                    {providers.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}{item.model ? ` · ${item.model}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="muted-note">Falls back in the configured provider order.</p>
+                </section>
+
+                <section className="workspace-section privacy-card">
+                  <span className="section-label">Privacy</span>
+                  <p>Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.</p>
+                </section>
+                <button className="secondary-button" type="button" onClick={signOut}>Sign Out</button>
+              </div>
+            )}
+          </section>
+        </div>
+      </aside>
+
+      <main className="main-panel">
+        <header className="topbar">
+          <div className="topbar-title">
+            <span className="topbar-kicker">{viewMode === "documents" ? "Documents" : activeConversation ? "Chat" : "Dataset"}</span>
+            <span className="topbar-name">
+              {viewMode === "documents" ? "Uploaded Documents" : activeConversation?.title || dataset?.name || "Preparing Sample..."}
+            </span>
+          </div>
+          {viewMode === "documents" ? (
+            <div className="topbar-stats">{documents.length} saved {documents.length === 1 ? "document" : "documents"}</div>
+          ) : dataset && (
+            <div className="topbar-stats">
+              {dataset.rows.toLocaleString()} rows · {dataset.columns.length} columns
+            </div>
+          )}
+        </header>
+
+        <input
+          ref={documentInput}
+          hidden
+          type="file"
+          accept=".pdf,.docx,.txt,.md,application/pdf,text/plain,text/markdown"
+          onChange={(e) => uploadDocument(e.target.files?.[0])}
+        />
+        {viewMode === "documents" ? (
+          <DocumentsLibrary
+            key={openedCsv?.document.id || "documents-list"}
+            documents={orderedDocuments}
+            loading={documentsLoading}
+            busy={documentBusy}
+            token={token}
+            selectedIds={selectedDocumentIds}
+            openedCsv={openedCsv}
+            openedCsvLoading={openedCsvLoading}
+            onUpload={() => documentInput.current?.click()}
+            onOpen={openCsvDocument}
+            onClose={() => setOpenedCsv(null)}
+            onUseCsv={useOpenedCsvInChat}
+            onUse={(documentId) => {
+              setSelectedDocumentIds((current) => current.includes(documentId) || current.length >= 8 ? current : [...current, documentId]);
+              setAttachmentOpen(false);
+              setViewMode("chat");
+            }}
+          />
+        ) : (
+          <>
+        <div
+          className={`chat-area ${messages.length > 0 || busy || chatLoading ? "has-messages" : ""}`}
+          style={{ "--chat-background-image": `url(${bgImage})` }}
+        >
+          {chatLoading ? (
+            <ChatSkeleton />
+          ) : messages.length === 0 ? (
+            <section className="intro-card">
+              <div className="intro-content">
+                <p className="section-label">Introduction</p>
+                <h1>What Would You Like to Know About Your Data?</h1>
+                <p>
+                  Ask for summaries, trends, rows, charts, or a simple model. Answers are computed with fixed tools, not generated code.
+                </p>
+                <div className="suggestions">
+                  {suggestions.map(({ label, prompt }) => (
+                    <button key={label} className="suggestion" type="button" onClick={() => submitQuestion(prompt)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          ) : (
+            <div className="message-list">
+              {messages.map((message, index) => (
+                <Message key={`${index}-${message.role}`} message={message} token={token} animate={message.animate} />
+              ))}
+              {busy && (
+                <div className="typing-row" role="status" aria-label="Generating Response">
+                  <span>Generating</span>
+                  <AsciiSpinner />
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          )}
+        </div>
+
+        <div className="composer-wrap">
+          {activeConversation && dataset && !datasetMatchesConversation && (
+            <p className="dataset-required">Upload {activeConversation.dataset_name} To Continue This Chat.</p>
+          )}
+          <div className={`composer ${busy ? "is-busy" : ""}`}>
+            <div className="attachment-control">
+              <button
+                className={`attach-button ${selectedDocumentIds.length ? "has-selection" : ""}`}
+                type="button"
+                aria-label="Upload or Reference Documents"
+                title="Upload or Reference Documents"
+                aria-expanded={attachmentOpen}
+                onClick={() => setAttachmentOpen((open) => !open)}
+              >
+                <Plus size={20} strokeWidth={1.8} aria-hidden="true" />
+                {selectedDocumentIds.length > 0 && (
+                  <span className="attachment-count">{selectedDocumentIds.length}</span>
+                )}
+              </button>
+              {attachmentOpen && (
+                <div className="attachment-menu">
+                  <div className="attachment-menu-heading">
+                    <strong>Reference Documents</strong>
+                    <span>Select documents to use with your question.</span>
+                  </div>
+                  <button
+                    className="attachment-upload"
+                    type="button"
+                    onClick={() => documentInput.current?.click()}
+                    disabled={documentBusy}
+                  >
+                    {documentBusy ? "Saving Document..." : "Upload Document"}
+                  </button>
+                  {documentsLoading ? (
+                    <p className="attachment-empty">Loading saved documents...</p>
+                  ) : documents.length === 0 ? (
+                    <p className="attachment-empty">No saved documents yet.</p>
+                  ) : (
+                    <div className="attachment-list">
+                      {orderedDocuments.map((document) => (
+                        <label className="attachment-option" key={document.id}>
+                          <input
+                            type="checkbox"
+                            checked={selectedDocumentIds.includes(document.id)}
+                            disabled={!selectedDocumentIds.includes(document.id) && selectedDocumentIds.length >= 8}
+                            onChange={() => toggleDocumentReference(document.id)}
+                          />
+                          <span>
+                            <strong>{document.name}</strong>
+                            <small>{formatFileSize(document.size_bytes)}</small>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            <textarea
+              rows="1"
+              aria-label={selectedDocumentIds.length ? "Ask a question about selected documents" : "Ask a question about your data"}
+              placeholder={selectedDocumentIds.length ? "Ask a question about the selected documents..." : datasetMatchesConversation ? "Ask a question about your data..." : "Upload the original dataset to continue this chat."}
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submitQuestion();
+                }
+              }}
+              disabled={!dataset || busy || !datasetMatchesConversation}
+            />
+            <button
+              className="primary-button send-button"
+              type="button"
+              onClick={() => submitQuestion()}
+              aria-label="Send"
+              title="Send"
+              disabled={!question.trim() || busy || !dataset || !datasetMatchesConversation}
+            >
+              <ArrowUp size={19} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          <p className="composer-note">AI can make mistakes.</p>
+        </div>
+          </>
+        )}
+
+        {error && (
+          <div className="toast-error" role="alert">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError("")} aria-label="Dismiss Error">×</button>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "File";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatTableCell(value) {
+  if (value === null || value === undefined) return "-";
+  return String(value);
+}
+
+function DocumentsLibrary({
+  documents,
+  loading,
+  busy,
+  token,
+  selectedIds,
+  openedCsv,
+  openedCsvLoading,
+  onUpload,
+  onOpen,
+  onClose,
+  onUseCsv,
+  onUse,
+}) {
+  const [searchText, setSearchText] = useState("");
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [tableResult, setTableResult] = useState(null);
+  const [tableLoading, setTableLoading] = useState(false);
+  const [tableError, setTableError] = useState("");
+
+  useEffect(() => {
+    if (!openedCsv?.dataset?.id) return undefined;
+    let currentRequest = true;
+    setTableLoading(true);
+    setTableError("");
+    const query = new URLSearchParams({ search, offset: String(offset), limit: "100" });
+    api(`/datasets/${openedCsv.dataset.id}/table?${query}`, token)
+      .then((result) => { if (currentRequest) setTableResult(result); })
+      .catch((error) => { if (currentRequest) setTableError(error.message); })
+      .finally(() => { if (currentRequest) setTableLoading(false); });
+    return () => { currentRequest = false; };
+  }, [openedCsv?.dataset?.id, search, offset, token]);
+
+  const total = tableResult?.total || 0;
+  const pageSize = tableResult?.limit || 100;
+  const hasPreviousPage = offset > 0;
+  const hasNextPage = offset + pageSize < total;
+
+  return (
+    <section className="documents-library">
+      <header className="documents-library-header">
+        <div>
+          <h1>Document Library</h1>
+          <p>Saved in your workspace and ready to reference in chat.</p>
+        </div>
+        <button className="primary-button library-upload-button" type="button" onClick={onUpload} disabled={busy}>
+          {busy ? "Saving Document..." : "Upload Document"}
+        </button>
+      </header>
+
+      <div className="document-tabs" role="tablist" aria-label="Document Tabs">
+        <button
+          className={`document-tab ${openedCsv ? "" : "is-active"}`}
+          type="button"
+          role="tab"
+          aria-selected={!openedCsv}
+          onClick={onClose}
+        >
+          Documents
+        </button>
+        {openedCsv && (
+          <button className="document-tab is-active" type="button" role="tab" aria-selected="true">
+            {openedCsv.document.name}
+          </button>
+        )}
+      </div>
+
+      {openedCsv ? (
+        <div className="csv-view">
+          <div className="csv-view-heading">
+            <div>
+              <h2>{openedCsv.document.name}</h2>
+              <p>{tableResult?.total ?? openedCsv.dataset.rows} rows · {openedCsv.dataset.columns.length} columns</p>
+            </div>
+            <button className="document-reference-button" type="button" onClick={onUseCsv}>
+              Use In Chat
+            </button>
+          </div>
+          <form
+            className="csv-search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setOffset(0);
+              setSearch(searchText.trim());
+            }}
+          >
+            <input
+              type="search"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              placeholder="Search rows and values..."
+              aria-label="Search CSV rows"
+            />
+            <button className="secondary-button" type="submit">Search</button>
+          </form>
+          {tableError && <p className="table-error" role="alert">{tableError}</p>}
+          <div className={`csv-table-wrap ${tableLoading ? "is-loading" : ""}`}>
+            {tableLoading ? (
+              <div className="csv-table-loading" role="status">Loading Rows...</div>
+            ) : tableResult?.rows.length ? (
+              <table className="csv-table">
+                <thead>
+                  <tr>{tableResult.columns.map((column) => <th key={column}>{column}</th>)}</tr>
+                </thead>
+                <tbody>
+                  {tableResult.rows.map((row, index) => (
+                    <tr key={index}>
+                      {tableResult.columns.map((column) => <td key={column}>{formatTableCell(row[column])}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="csv-empty">No matching rows.</p>
+            )}
+          </div>
+          <footer className="csv-pagination">
+            <span>{total ? `Rows ${offset + 1}-${Math.min(offset + pageSize, total)} of ${total}` : "No rows"}</span>
+            <div>
+              <button className="secondary-button" type="button" onClick={() => setOffset((value) => Math.max(0, value - pageSize))} disabled={!hasPreviousPage || tableLoading}>Previous</button>
+              <button className="secondary-button" type="button" onClick={() => setOffset((value) => value + pageSize)} disabled={!hasNextPage || tableLoading}>Next</button>
+            </div>
+          </footer>
+        </div>
+      ) : loading ? (
+        <div className="document-list-skeleton" aria-label="Loading Documents">
+          {[0, 1, 2].map((item) => <div className="document-skeleton-row skeleton-block" key={item} />)}
+        </div>
+      ) : documents.length === 0 ? (
+        <div className="documents-empty">
+          <h2>No Documents Yet</h2>
+          <p>Upload a CSV, PDF, DOCX, TXT, or Markdown file to ask questions about its contents.</p>
+          <button className="secondary-button" type="button" onClick={onUpload} disabled={busy}>Upload Your First Document</button>
+        </div>
+      ) : (
+        <div className="document-list">
+          {documents.map((document) => {
+            const isCsv = document.name.toLowerCase().endsWith(".csv");
+            return (
+              <article className="document-card" key={document.id}>
+                <div className="document-card-copy">
+                  <div className="document-title-line">
+                    <h2>
+                      {isCsv ? (
+                        <button className="document-title-button" type="button" onClick={() => onOpen(document)}>
+                          {document.name}
+                        </button>
+                      ) : document.name}
+                    </h2>
+                    {document.is_default && <span className="default-document-badge">Default</span>}
+                  </div>
+                  <p>
+                    {formatFileSize(document.size_bytes)}
+                    {document.created_at ? ` · Added ${new Date(document.created_at).toLocaleDateString()}` : ""}
+                  </p>
+                </div>
+                {isCsv ? (
+                  <button className="document-reference-button" type="button" onClick={() => onOpen(document)} disabled={openedCsvLoading}>
+                    {openedCsvLoading ? "Opening..." : "View CSV Data"}
+                  </button>
+                ) : (
+                  <button
+                    className="document-reference-button"
+                    type="button"
+                    onClick={() => onUse(document.id)}
+                    disabled={selectedIds.includes(document.id) || selectedIds.length >= 8}
+                  >
+                    {selectedIds.includes(document.id) ? "Selected For Chat" : "Reference In Chat"}
+                  </button>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ChatSkeleton() {
+  return (
+    <div className="chat-skeleton" role="status" aria-label="Loading Chat">
+      <div className="skeleton-user skeleton-block" aria-hidden="true" />
+      <div className="skeleton-response" aria-hidden="true">
+        <div className="skeleton-meta">
+          <span className="skeleton-meta-name skeleton-block" />
+          <span className="skeleton-meta-model skeleton-block" />
+        </div>
+        <span className="skeleton-line skeleton-line-wide skeleton-block" />
+        <span className="skeleton-line skeleton-line-medium skeleton-block" />
+        <span className="skeleton-subheading skeleton-block" />
+        <span className="skeleton-line skeleton-line-wide skeleton-block" />
+        <span className="skeleton-line skeleton-line-medium skeleton-block" />
+        <span className="skeleton-line skeleton-line-short skeleton-block" />
+      </div>
+    </div>
+  );
+}
+
+function AsciiSpinner() {
+  const frames = ["\\", "|", "/", "_"];
+  const [frame, setFrame] = useState(0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setFrame((current) => (current + 1) % frames.length);
+    }, 140);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return <span className="ascii-spinner" aria-hidden="true">{frames[frame]}</span>;
+}
+
+function formatCell(value) {
+  if (value === null || value === undefined) return "-";
+  if (typeof value === "object") return String(value);
+  return String(value).length > 18 ? `${String(value).slice(0, 17)}…` : String(value);
+}
+
+function Message({ message, token }) {
+  if (message.role === "user") {
+    return (
+      <div className="user-row">
+        <div className="user-bubble">{message.content}</div>
+      </div>
+    );
+  }
+
+  return (
+    <article className="assistant-message">
+      <div className="assistant-head">
+        <div>
+          <strong>Datalyst</strong>
+          <span>
+            {message.provider || "Assistant"}
+            {message.model ? ` · ${message.model}` : ""}
+          </span>
+        </div>
+      </div>
+      <div className="assistant-answer">
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content || ""}</ReactMarkdown>
+      </div>
+      {message.tool_calls?.length > 0 && (
+        <details className="tool-details">
+          <summary>
+            Analysis Details
+            <span>{message.tool_calls.length} {message.tool_calls.length === 1 ? "action" : "actions"}</span>
+          </summary>
+          <div className="tool-list">
+            {message.tool_calls.map((call, index) => (
+              <div className="tool-item" key={`${call.name}-${index}`}>
+                <div className="tool-name">{call.name.replaceAll("_", " ")}</div>
+                <pre>{JSON.stringify({ arguments: call.arguments, result: call.result }, null, 2)}</pre>
+                {call.result?.chart_url && (
+                  <img
+                    className="chart-image"
+                    src={resolveChartUrl(call.result.chart_url, token)}
+                    alt="Chart created from your dataset"
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </article>
+  );
+}
