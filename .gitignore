@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 outputs/
 logs/
-evals/results/*.json
+backend/evals/results/*.json
 run_results.md
-.streamlit/secrets.toml
+backend/.streamlit/secrets.toml
+frontend/node_modules/
+frontend/dist/

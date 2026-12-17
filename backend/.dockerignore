@@ -1,0 +1,11 @@
+.env
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+outputs/*.png
+logs/
+evals/
+tests/
+run_results.md
