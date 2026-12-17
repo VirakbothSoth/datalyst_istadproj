@@ -14,9 +14,9 @@ function resolveChartUrl(chartUrl, token) {
   return `${path}?access_token=${encodeURIComponent(token)}`;
 }
 const suggestions = [
-  { label: "Summarize This Dataset", prompt: "Give me a quick summary of this dataset." },
-  { label: "Find a Trend", prompt: "What trends stand out in this dataset?" },
-  { label: "Compare Categories", prompt: "What is the average price for each category?" },
+  { label: "Summarize this dataset", prompt: "Give me a quick summary of this dataset." },
+  { label: "Find a trend", prompt: "What trends stand out in this dataset?" },
+  { label: "Compare categories", prompt: "What is the average price for each category?" },
 ];
 
 async function api(path, token, options = {}) {
@@ -257,7 +257,11 @@ export default function App() {
 
   const background = { backgroundImage: `url(${bgImage})` };
   const orderedDocuments = [...documents].sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
-  const datasetMatchesConversation = selectedDocumentIds.length > 0 || !activeConversation || activeConversation.dataset_fingerprint === dataset?.fingerprint;
+  const datasetMatchesConversation =
+    selectedDocumentIds.length > 0 ||
+    !activeConversation ||
+    activeConversation.dataset_fingerprint === dataset?.fingerprint ||
+    (activeConversation.dataset_name === "Sample sales data" && dataset?.name === "Sample sales data");
 
   if (passwordRequired && !token) {
     return (
@@ -269,13 +273,13 @@ export default function App() {
             <span className="brand-word">Datalyst</span>
           </div>
           <section className="auth-panel">
-            <p className="section-label">Private Workspace</p>
-            <h1>Ask Your Data Better Questions.</h1>
+            <p className="section-label">Private workspace</p>
+            <h1>Ask better questions about your data</h1>
             <p className="auth-sub">
-              Upload a CSV, explore patterns, and get answers from a controlled analysis engine.
+              Upload a CSV or document, explore patterns, and get answers from a controlled analysis engine.
             </p>
             <form className="login-form" onSubmit={signIn}>
-              <label htmlFor="password">Workspace Password</label>
+              <label htmlFor="password">Workspace password</label>
               <input
                 id="password"
                 type="password"
@@ -294,7 +298,7 @@ export default function App() {
               Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.
             </p>
           </section>
-          <p className="auth-foot">Datalyst · Data Analysis Workspace</p>
+          <p className="auth-foot">Datalyst · Data analysis workspace</p>
         </div>
       </main>
     );
@@ -310,14 +314,14 @@ export default function App() {
             <span className="brand-word">Datalyst</span>
           </div>
           <section className="auth-panel">
-            <p className="section-label">Configuration Needed</p>
-            <h1>Workspace Password Required.</h1>
+            <p className="section-label">Configuration needed</p>
+            <h1>Workspace password required</h1>
             <p className="auth-sub">
-              Set a non-empty <code>APP_PASSWORD</code> in the project <code>.env</code> file, then restart the API server.
+              Set a non-empty <code>APP_PASSWORD</code> in the backend environment variables, then restart the API server.
             </p>
             {error && <p className="form-error" role="alert">{error}</p>}
           </section>
-          <p className="auth-foot">Datalyst · Data Analysis Workspace</p>
+          <p className="auth-foot">Datalyst · Data analysis workspace</p>
         </div>
       </main>
     );
@@ -325,10 +329,10 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className="workspace" aria-label="Chat History and Settings">
+      <aside className="workspace" aria-label="Chat history and settings">
         <div className="workspace-top">
           <span className="brand-word">Datalyst</span>
-          <div className="workspace-view-switch" role="tablist" aria-label="Workspace View">
+          <div className="workspace-view-switch" role="tablist" aria-label="Workspace view">
             <button
               type="button"
               role="tab"
@@ -345,27 +349,27 @@ export default function App() {
               className={viewMode === "documents" ? "is-active" : ""}
               onClick={() => { setViewMode("documents"); setAttachmentOpen(false); }}
             >
-              Uploaded Documents
+              Documents
             </button>
           </div>
         </div>
         <div className="workspace-body">
           <section className="chat-history">
             <div className="section-row">
-              <span className="section-label">Chat History</span>
+              <span className="section-label">History</span>
               <button
                 className="new-chat-button"
                 type="button"
                 onClick={startNewChat}
-                aria-label="New Chat"
-                title="New Chat"
+                aria-label="New chat"
+                title="New chat"
               >
-                <Plus size={24} strokeWidth={1.75} aria-hidden="true" />
+                <Plus size={18} strokeWidth={1.85} aria-hidden="true" />
               </button>
             </div>
             <div className="conversation-list">
               {conversations.length === 0 ? (
-                <p className="empty-history">Your Saved Chats Will Appear Here.</p>
+                <p className="empty-history">Saved chats will appear here.</p>
               ) : conversations.map((item) => (
                 <button
                   key={item.id}
@@ -389,19 +393,19 @@ export default function App() {
               aria-expanded={settingsOpen}
             >
               <span>Settings</span>
-              <ChevronDown className="settings-chevron" size={17} aria-hidden="true" />
+              <ChevronDown className="settings-chevron" size={16} aria-hidden="true" />
             </button>
             {settingsOpen && (
               <div className="settings-content">
                 <section className="workspace-section">
-                  <label className="section-label" htmlFor="provider-select">Preferred Model</label>
+                  <label className="section-label" htmlFor="provider-select">Preferred model</label>
                   <select
                     id="provider-select"
                     className="select-input"
                     value={provider}
                     onChange={(e) => setProvider(e.target.value)}
                   >
-                    <option value="auto">Auto - Configured Order</option>
+                    <option value="auto">Auto (configured order)</option>
                     {providers.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}{item.model ? ` · ${item.model}` : ""}
@@ -415,7 +419,7 @@ export default function App() {
                   <span className="section-label">Privacy</span>
                   <p>Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.</p>
                 </section>
-                <button className="secondary-button" type="button" onClick={signOut}>Sign Out</button>
+                <button className="secondary-button" type="button" onClick={signOut}>Sign out</button>
               </div>
             )}
           </section>
@@ -425,13 +429,13 @@ export default function App() {
       <main className="main-panel">
         <header className="topbar">
           <div className="topbar-title">
-            <span className="topbar-kicker">{viewMode === "documents" ? "Documents" : activeConversation ? "Chat" : "Dataset"}</span>
+            <span className="topbar-kicker">{viewMode === "documents" ? "Library" : activeConversation ? "Chat" : "Dataset"}</span>
             <span className="topbar-name">
-              {viewMode === "documents" ? "Uploaded Documents" : activeConversation?.title || dataset?.name || "Preparing Sample..."}
+              {viewMode === "documents" ? "Documents" : activeConversation?.title || dataset?.name || "Loading sample..."}
             </span>
           </div>
           {viewMode === "documents" ? (
-            <div className="topbar-stats">{documents.length} saved {documents.length === 1 ? "document" : "documents"}</div>
+            <div className="topbar-stats">{documents.length} {documents.length === 1 ? "document" : "documents"}</div>
           ) : dataset && (
             <div className="topbar-stats">
               {dataset.rows.toLocaleString()} rows · {dataset.columns.length} columns
@@ -470,17 +474,15 @@ export default function App() {
           <>
         <div
           className={`chat-area ${messages.length > 0 || busy || chatLoading ? "has-messages" : ""}`}
-          style={{ "--chat-background-image": `url(${bgImage})` }}
         >
           {chatLoading ? (
             <ChatSkeleton />
           ) : messages.length === 0 ? (
             <section className="intro-card">
               <div className="intro-content">
-                <p className="section-label">Introduction</p>
-                <h1>What Would You Like to Know About Your Data?</h1>
+                <h1>What would you like to know about your data?</h1>
                 <p>
-                  Ask for summaries, trends, rows, charts, or a simple model. Answers are computed with fixed tools, not generated code.
+                  Ask for summaries, trends, specific rows, charts, or a quick prediction model. Answers are computed with fixed analysis tools.
                 </p>
                 <div className="suggestions">
                   {suggestions.map(({ label, prompt }) => (
@@ -497,9 +499,9 @@ export default function App() {
                 <Message key={`${index}-${message.role}`} message={message} token={token} animate={message.animate} />
               ))}
               {busy && (
-                <div className="typing-row" role="status" aria-label="Generating Response">
-                  <span>Generating</span>
-                  <AsciiSpinner />
+                <div className="typing-row" role="status" aria-label="Generating response">
+                  <span className="loading-spinner" aria-hidden="true" />
+                  <span>Analyzing data…</span>
                 </div>
               )}
               <div ref={bottomRef} />
@@ -509,19 +511,19 @@ export default function App() {
 
         <div className="composer-wrap">
           {activeConversation && dataset && !datasetMatchesConversation && (
-            <p className="dataset-required">Upload {activeConversation.dataset_name} To Continue This Chat.</p>
+            <p className="dataset-required">Upload {activeConversation.dataset_name} to continue this chat.</p>
           )}
           <div className={`composer ${busy ? "is-busy" : ""}`}>
             <div className="attachment-control">
               <button
                 className={`attach-button ${selectedDocumentIds.length ? "has-selection" : ""}`}
                 type="button"
-                aria-label="Upload or Reference Documents"
-                title="Upload or Reference Documents"
+                aria-label="Upload or reference documents"
+                title="Upload or reference documents"
                 aria-expanded={attachmentOpen}
                 onClick={() => setAttachmentOpen((open) => !open)}
               >
-                <Plus size={20} strokeWidth={1.8} aria-hidden="true" />
+                <Plus size={19} strokeWidth={1.9} aria-hidden="true" />
                 {selectedDocumentIds.length > 0 && (
                   <span className="attachment-count">{selectedDocumentIds.length}</span>
                 )}
@@ -529,8 +531,8 @@ export default function App() {
               {attachmentOpen && (
                 <div className="attachment-menu">
                   <div className="attachment-menu-heading">
-                    <strong>Reference Documents</strong>
-                    <span>Select documents to use with your question.</span>
+                    <strong>Reference documents</strong>
+                    <span>Select files to include as context for your question.</span>
                   </div>
                   <button
                     className="attachment-upload"
@@ -538,7 +540,7 @@ export default function App() {
                     onClick={() => documentInput.current?.click()}
                     disabled={documentBusy}
                   >
-                    {documentBusy ? "Saving Document..." : "Upload Document"}
+                    {documentBusy ? "Saving document..." : "Upload document"}
                   </button>
                   {documentsLoading ? (
                     <p className="attachment-empty">Loading saved documents...</p>
@@ -661,15 +663,15 @@ function DocumentsLibrary({
     <section className="documents-library">
       <header className="documents-library-header">
         <div>
-          <h1>Document Library</h1>
-          <p>Saved in your workspace and ready to reference in chat.</p>
+          <h1>Document library</h1>
+          <p>Files saved in your workspace and ready to reference in chat.</p>
         </div>
         <button className="primary-button library-upload-button" type="button" onClick={onUpload} disabled={busy}>
-          {busy ? "Saving Document..." : "Upload Document"}
+          {busy ? "Saving document..." : "Upload document"}
         </button>
       </header>
 
-      <div className="document-tabs" role="tablist" aria-label="Document Tabs">
+      <div className="document-tabs" role="tablist" aria-label="Document tabs">
         <button
           className={`document-tab ${openedCsv ? "" : "is-active"}`}
           type="button"
@@ -677,7 +679,7 @@ function DocumentsLibrary({
           aria-selected={!openedCsv}
           onClick={onClose}
         >
-          Documents
+          All documents
         </button>
         {openedCsv && (
           <button className="document-tab is-active" type="button" role="tab" aria-selected="true">
@@ -694,7 +696,7 @@ function DocumentsLibrary({
               <p>{tableResult?.total ?? openedCsv.dataset.rows} rows · {openedCsv.dataset.columns.length} columns</p>
             </div>
             <button className="document-reference-button" type="button" onClick={onUseCsv}>
-              Use In Chat
+              Use in chat
             </button>
           </div>
           <form
@@ -717,11 +719,11 @@ function DocumentsLibrary({
           {tableError && <p className="table-error" role="alert">{tableError}</p>}
           <div className={`csv-table-wrap ${tableLoading ? "is-loading" : ""}`}>
             {tableLoading ? (
-              <div className="csv-table-loading" role="status">Loading Rows...</div>
+              <div className="csv-table-loading" role="status">Loading rows…</div>
             ) : tableResult?.rows.length ? (
               <table className="csv-table">
                 <thead>
-                  <tr>{tableResult.columns.map((column) => <th key={column}>{column}</th>)}</tr>
+                  <tr>{tableResult.columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr>
                 </thead>
                 <tbody>
                   {tableResult.rows.map((row, index) => (
@@ -736,7 +738,7 @@ function DocumentsLibrary({
             )}
           </div>
           <footer className="csv-pagination">
-            <span>{total ? `Rows ${offset + 1}-${Math.min(offset + pageSize, total)} of ${total}` : "No rows"}</span>
+            <span>{total ? `Rows ${offset + 1}–${Math.min(offset + pageSize, total)} of ${total}` : "No rows"}</span>
             <div>
               <button className="secondary-button" type="button" onClick={() => setOffset((value) => Math.max(0, value - pageSize))} disabled={!hasPreviousPage || tableLoading}>Previous</button>
               <button className="secondary-button" type="button" onClick={() => setOffset((value) => value + pageSize)} disabled={!hasNextPage || tableLoading}>Next</button>
@@ -744,14 +746,14 @@ function DocumentsLibrary({
           </footer>
         </div>
       ) : loading ? (
-        <div className="document-list-skeleton" aria-label="Loading Documents">
+        <div className="document-list-skeleton" aria-label="Loading documents">
           {[0, 1, 2].map((item) => <div className="document-skeleton-row skeleton-block" key={item} />)}
         </div>
       ) : documents.length === 0 ? (
         <div className="documents-empty">
-          <h2>No Documents Yet</h2>
+          <h2>No documents yet</h2>
           <p>Upload a CSV, PDF, DOCX, TXT, or Markdown file to ask questions about its contents.</p>
-          <button className="secondary-button" type="button" onClick={onUpload} disabled={busy}>Upload Your First Document</button>
+          <button className="secondary-button" type="button" onClick={onUpload} disabled={busy}>Upload a document</button>
         </div>
       ) : (
         <div className="document-list">
@@ -777,7 +779,7 @@ function DocumentsLibrary({
                 </div>
                 {isCsv ? (
                   <button className="document-reference-button" type="button" onClick={() => onOpen(document)} disabled={openedCsvLoading}>
-                    {openedCsvLoading ? "Opening..." : "View CSV Data"}
+                    {openedCsvLoading ? "Opening..." : "View table"}
                   </button>
                 ) : (
                   <button
@@ -786,7 +788,7 @@ function DocumentsLibrary({
                     onClick={() => onUse(document.id)}
                     disabled={selectedIds.includes(document.id) || selectedIds.length >= 8}
                   >
-                    {selectedIds.includes(document.id) ? "Selected For Chat" : "Reference In Chat"}
+                    {selectedIds.includes(document.id) ? "Selected" : "Use in chat"}
                   </button>
                 )}
               </article>
@@ -800,7 +802,7 @@ function DocumentsLibrary({
 
 function ChatSkeleton() {
   return (
-    <div className="chat-skeleton" role="status" aria-label="Loading Chat">
+    <div className="chat-skeleton" role="status" aria-label="Loading chat">
       <div className="skeleton-user skeleton-block" aria-hidden="true" />
       <div className="skeleton-response" aria-hidden="true">
         <div className="skeleton-meta">
@@ -816,20 +818,6 @@ function ChatSkeleton() {
       </div>
     </div>
   );
-}
-
-function AsciiSpinner() {
-  const frames = ["\\", "|", "/", "_"];
-  const [frame, setFrame] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setFrame((current) => (current + 1) % frames.length);
-    }, 140);
-    return () => window.clearInterval(timer);
-  }, []);
-
-  return <span className="ascii-spinner" aria-hidden="true">{frames[frame]}</span>;
 }
 
 function formatCell(value) {
@@ -864,8 +852,8 @@ function Message({ message, token }) {
       {message.tool_calls?.length > 0 && (
         <details className="tool-details">
           <summary>
-            Analysis Details
-            <span>{message.tool_calls.length} {message.tool_calls.length === 1 ? "action" : "actions"}</span>
+            Analysis details
+            <span>{message.tool_calls.length} {message.tool_calls.length === 1 ? "step" : "steps"}</span>
           </summary>
           <div className="tool-list">
             {message.tool_calls.map((call, index) => (
