@@ -292,13 +292,11 @@ export default function App() {
             <span className="brand-word">Datalyst</span>
           </div>
           <section className="auth-panel">
-            <p className="section-label">Private workspace</p>
-            <h1>Ask better questions about your data</h1>
+            <h1>Ask better questions about your data.</h1>
             <p className="auth-sub">
-              Upload a CSV or document, explore patterns, and get answers from a controlled analysis engine.
+              Upload documents and talk to an AI that can understand them.
             </p>
             <form className="login-form" onSubmit={signIn}>
-              <label htmlFor="password">Workspace password</label>
               <input
                 id="password"
                 type="password"
@@ -313,11 +311,7 @@ export default function App() {
                 {authBusy ? "Checking..." : "Continue"}
               </button>
             </form>
-            <p className="auth-privacy">
-              Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.
-            </p>
           </section>
-          <p className="auth-foot">Datalyst · Data analysis workspace</p>
         </div>
       </main>
     );
