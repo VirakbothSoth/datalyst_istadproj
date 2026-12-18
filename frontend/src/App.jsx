@@ -419,12 +419,8 @@ export default function App() {
               {viewMode === "documents" ? "Documents" : activeConversation?.title || dataset?.name || "Loading sample..."}
             </span>
           </div>
-          {viewMode === "documents" ? (
+          {viewMode === "documents" && (
             <div className="topbar-stats">{documents.length} {documents.length === 1 ? "document" : "documents"}</div>
-          ) : dataset && (
-            <div className="topbar-stats">
-              {dataset.rows.toLocaleString()} rows · {dataset.columns.length} columns
-            </div>
           )}
         </header>
 
