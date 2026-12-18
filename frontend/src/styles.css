@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 *,
 *::before,
 *::after {
@@ -5,22 +9,48 @@
 }
 
 :root {
-  --bg: #0b0e14;
-  --surface: #111620;
-  --surface-2: #171e2b;
-  --surface-3: #1e2736;
-  --border: rgba(203, 213, 225, 0.13);
-  --border-strong: rgba(148, 163, 184, 0.3);
-  --text: #eef2f7;
-  --text-secondary: #c3cedc;
-  --muted: #98a6b8;
+  --bg: #09090b;
+  --surface: #111113;
+  --surface-2: #18181b;
+  --surface-3: #27272a;
+  --border: rgba(212, 212, 216, 0.13);
+  --border-strong: rgba(161, 161, 170, 0.3);
+  --text: #fafafa;
+  --text-secondary: #d4d4d8;
+  --muted: #a1a1aa;
   --accent: #3b82f6;
   --accent-bright: #7ab3ff;
   --accent-deep: #2563eb;
-  --radius: 12px;
+  --radius: 0.5rem;
   --font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-serif: "Source Serif 4 Variable", "Source Serif 4", Georgia, serif;
+  --font-heading: "DM Sans", "Geist Variable", sans-serif;
   --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shadcn-background: 240 10% 4%;
+  --shadcn-foreground: 0 0% 98%;
+  --shadcn-card: 240 6% 10%;
+  --shadcn-card-foreground: 0 0% 98%;
+  --shadcn-popover: 240 6% 10%;
+  --shadcn-popover-foreground: 0 0% 98%;
+  --shadcn-primary: 221 83% 53%;
+  --shadcn-primary-foreground: 0 0% 100%;
+  --shadcn-secondary: 240 4% 16%;
+  --shadcn-secondary-foreground: 0 0% 98%;
+  --shadcn-muted: 240 4% 16%;
+  --shadcn-muted-foreground: 240 5% 65%;
+  --shadcn-accent: 240 4% 16%;
+  --shadcn-accent-foreground: 0 0% 98%;
+  --shadcn-destructive: 0 72% 51%;
+  --shadcn-destructive-foreground: 0 0% 100%;
+  --shadcn-border: 240 4% 20%;
+  --shadcn-input: 240 4% 20%;
+  --shadcn-ring: 221 83% 53%;
+  --shadcn-chart-1: 189 94% 43%;
+  --shadcn-chart-2: 192 91% 36%;
+  --shadcn-chart-3: 196 84% 27%;
+  --shadcn-chart-4: 187 92% 53%;
+  --shadcn-chart-5: 200 80% 48%;
+  --shadcn-menu: 240 6% 10%;
+  --shadcn-menu-accent: 240 4% 16%;
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.5;
@@ -29,33 +59,59 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f5f7fb;
+  --bg: #fafafa;
   --surface: #ffffff;
-  --surface-2: #edf1f7;
-  --surface-3: #e3e9f2;
-  --border: rgba(51, 65, 85, 0.14);
-  --border-strong: rgba(51, 65, 85, 0.28);
-  --text: #172033;
-  --text-secondary: #3e4b60;
-  --muted: #68778d;
+  --surface-2: #f4f4f5;
+  --surface-3: #e4e4e7;
+  --border: rgba(63, 63, 70, 0.14);
+  --border-strong: rgba(63, 63, 70, 0.28);
+  --text: #18181b;
+  --text-secondary: #3f3f46;
+  --muted: #71717a;
   --accent: #2563eb;
   --accent-bright: #1d4ed8;
   --accent-deep: #2563eb;
   --accent-soft: rgba(37, 99, 235, 0.1);
+  --shadcn-background: 0 0% 98%;
+  --shadcn-foreground: 240 10% 4%;
+  --shadcn-card: 0 0% 100%;
+  --shadcn-card-foreground: 240 10% 4%;
+  --shadcn-popover: 0 0% 100%;
+  --shadcn-popover-foreground: 240 10% 4%;
+  --shadcn-primary: 221 83% 53%;
+  --shadcn-primary-foreground: 0 0% 100%;
+  --shadcn-secondary: 240 5% 96%;
+  --shadcn-secondary-foreground: 240 6% 10%;
+  --shadcn-muted: 240 5% 96%;
+  --shadcn-muted-foreground: 240 4% 46%;
+  --shadcn-accent: 240 5% 96%;
+  --shadcn-accent-foreground: 240 6% 10%;
+  --shadcn-destructive: 0 72% 51%;
+  --shadcn-destructive-foreground: 0 0% 100%;
+  --shadcn-border: 240 6% 90%;
+  --shadcn-input: 240 6% 90%;
+  --shadcn-ring: 221 83% 53%;
+  --shadcn-chart-1: 189 94% 35%;
+  --shadcn-chart-2: 192 91% 36%;
+  --shadcn-chart-3: 196 84% 27%;
+  --shadcn-chart-4: 187 92% 43%;
+  --shadcn-chart-5: 200 80% 38%;
+  --shadcn-menu: 0 0% 100%;
+  --shadcn-menu-accent: 240 5% 96%;
   scrollbar-color: #c3ccda transparent;
 }
 
 :root[data-theme="light"] .auth-shade {
-  background: linear-gradient(180deg, rgba(245, 247, 251, 0.28) 0%, rgba(245, 247, 251, 0.58) 100%);
+  background: linear-gradient(180deg, rgba(250, 250, 250, 0.82) 0%, rgba(250, 250, 250, 0.94) 100%);
 }
 
 :root[data-theme="light"] .scene-bg {
-  opacity: 0.56;
+  opacity: 0.3;
   filter: saturate(1.2) contrast(1.08);
 }
 
 :root[data-theme="light"] .auth-panel {
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--surface);
 }
 
 :root[data-theme="light"] .login-form input:focus {
@@ -73,7 +129,7 @@
 }
 
 :root[data-theme="light"] .settings-overlay {
-  background: rgba(28, 39, 57, 0.35);
+  background: rgba(24, 24, 27, 0.52);
 }
 
 * {
@@ -111,6 +167,7 @@ h1,
 h2,
 h3 {
   text-wrap: balance;
+  font-family: var(--font-heading);
 }
 
 button,
@@ -156,7 +213,7 @@ summary:focus-visible {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(180deg, rgba(11, 14, 20, 0.72) 0%, rgba(11, 14, 20, 0.94) 100%);
+  background: linear-gradient(180deg, rgba(9, 9, 11, 0.86) 0%, rgba(9, 9, 11, 0.97) 100%);
 }
 
 .auth-content {
@@ -192,7 +249,7 @@ summary:focus-visible {
   padding: 2rem;
   border: 1px solid var(--border);
   border-radius: 16px;
-  background: rgba(17, 22, 32, 0.94);
+  background: var(--surface);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
 }
 
@@ -209,7 +266,7 @@ summary:focus-visible {
 .auth-panel h1 {
   margin: 0.625rem 0 0.75rem;
   color: var(--text);
-  font-family: var(--font-serif);
+  font-family: var(--font-heading);
   font-size: clamp(1.75rem, 1.35rem + 1.5vw, 2.35rem);
   font-weight: 600;
   line-height: 1.18;
@@ -516,7 +573,7 @@ summary:focus-visible {
   display: grid;
   place-items: center;
   padding: 1rem;
-  background: rgba(3, 6, 12, 0.68);
+  background: rgba(9, 9, 11, 0.76);
   backdrop-filter: blur(3px);
 }
 
@@ -728,7 +785,7 @@ summary:focus-visible {
 .documents-library-header h1 {
   margin: 0 0 0.375rem;
   color: var(--text);
-  font-family: var(--font-serif);
+  font-family: var(--font-heading);
   font-size: clamp(1.625rem, 1.25rem + 1.5vw, 2.25rem);
   font-weight: 600;
   line-height: 1.18;
@@ -886,7 +943,7 @@ summary:focus-visible {
 
 .documents-empty h2 {
   color: var(--text);
-  font-family: var(--font-serif);
+  font-family: var(--font-heading);
   font-size: 1.375rem;
   font-weight: 600;
 }
@@ -1079,7 +1136,7 @@ summary:focus-visible {
 .intro-content h1 {
   margin: 0 0 0.875rem;
   color: var(--text);
-  font-family: var(--font-serif);
+  font-family: var(--font-heading);
   font-size: clamp(1.85rem, 1.35rem + 2vw, 2.75rem);
   font-weight: 600;
   line-height: 1.15;
@@ -1555,7 +1612,7 @@ summary:focus-visible {
   padding: 0.875rem;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
-  background: var(--surface);
+  background: hsl(var(--shadcn-menu));
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
 }
 
@@ -1617,6 +1674,11 @@ summary:focus-visible {
   padding: 0.5rem 0.25rem;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.attachment-option:hover {
+  background: hsl(var(--shadcn-menu-accent));
 }
 
 .attachment-option:last-child {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { ArrowUp, Plus, Settings, X } from "lucide-react";
 import remarkGfm from "remark-gfm";
+import { Button } from "./components/ui";
 import bgImage from "../bg.jpg";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
@@ -307,9 +308,9 @@ export default function App() {
                 required
               />
               {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="primary-button" type="submit" disabled={authBusy}>
+              <Button className="primary-button" type="submit" disabled={authBusy}>
                 {authBusy ? "Checking..." : "Continue"}
-              </button>
+              </Button>
             </form>
           </section>
         </div>
@@ -685,9 +686,9 @@ function DocumentsLibrary({
           <h1>Document library</h1>
           <p>Files saved in your workspace and ready to reference in chat.</p>
         </div>
-        <button className="primary-button library-upload-button" type="button" onClick={onUpload} disabled={busy}>
+        <Button className="primary-button library-upload-button" type="button" onClick={onUpload} disabled={busy}>
           {busy ? "Saving document..." : "Upload document"}
-        </button>
+        </Button>
       </header>
 
       <div className="document-tabs" role="tablist" aria-label="Document tabs">
