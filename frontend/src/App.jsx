@@ -63,6 +63,8 @@ export default function App() {
   const [selectedDocumentIds, setSelectedDocumentIds] = useState([]);
   const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
+  const [contextPreview, setContextPreview] = useState("");
+  const [contextPreviewLoading, setContextPreviewLoading] = useState(false);
   const documentInput = useRef(null);
   const bottomRef = useRef(null);
 
@@ -185,6 +187,7 @@ export default function App() {
       form.append("file", file);
       const result = await api("/documents", token, { method: "POST", body: form });
       const document = result.document;
+      if (result.diagnostic?.warnings?.length) setError(result.diagnostic.warnings.join(" "));
       setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
       if (result.dataset) {
         setDataset(result.dataset);
@@ -203,6 +206,34 @@ export default function App() {
       if (documentInput.current) documentInput.current.value = "";
     }
   }
+
+  async function reprocessDocument(documentId) {
+    setDocumentBusy(true);
+    try {
+      const result = await api(`/documents/${documentId}/reprocess`, token, { method: "POST" });
+      if (result.diagnostic?.warnings?.length) setError(result.diagnostic.warnings.join(" "));
+      else setError("PDF text refreshed successfully.");
+    } catch (err) { setError(err.message); }
+    finally { setDocumentBusy(false); }
+  }
+
+  useEffect(() => {
+    if (!question.trim() || selectedDocumentIds.length === 0 || !token) {
+      setContextPreview("");
+      return undefined;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setContextPreviewLoading(true);
+      api("/documents/context-preview", token, {
+        method: "POST",
+        body: JSON.stringify({ document_ids: selectedDocumentIds, question }),
+      }).then((result) => { if (active) setContextPreview(result.context); })
+        .catch(() => { if (active) setContextPreview(""); })
+        .finally(() => { if (active) setContextPreviewLoading(false); });
+    }, 350);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [question, selectedDocumentIds, token]);
 
   function toggleDocumentReference(documentId) {
     setSelectedDocumentIds((current) => current.includes(documentId)
@@ -296,7 +327,7 @@ export default function App() {
       <main className="auth-screen">
         <div className="scene-bg" style={background} aria-hidden="true" />
         <div className="auth-shade" aria-hidden="true" />
-        <div className="auth-content">
+        <div className="auth-content auth-content-centered">
           <div className="auth-brand">
             <span className="brand-word">Datalyst</span>
           </div>
@@ -316,8 +347,8 @@ export default function App() {
                 required
               />
               {error && <p className="form-error" role="alert">{error}</p>}
-              <Button className="primary-button" type="submit" disabled={authBusy}>
-                {authBusy ? "Checking..." : "Continue"}
+              <Button className="primary-button login-continue-button" style={{ "--continue-background-image": `url(${bgImage})` }} type="submit" disabled={authBusy}>
+                <span>{authBusy ? "Checking..." : "Continue"}</span>
               </Button>
             </form>
           </section>
@@ -455,6 +486,7 @@ export default function App() {
             onOpen={openCsvDocument}
             onClose={() => setOpenedCsv(null)}
             onUseCsv={useOpenedCsvInChat}
+            onReprocess={reprocessDocument}
             onUse={(documentId) => {
               setSelectedDocumentIds((current) => current.includes(documentId) || current.length >= 8 ? current : [...current, documentId]);
               setAttachmentOpen(false);
@@ -590,6 +622,12 @@ export default function App() {
               <ArrowUp size={19} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
+          {selectedDocumentIds.length > 0 && question.trim() && (
+            <details className="context-preview">
+              <summary>{contextPreviewLoading ? "Preparing document preview..." : "Preview text sent to AI"}</summary>
+              <pre>{contextPreview || "No matching text available yet."}</pre>
+            </details>
+          )}
           <p className="composer-note">AI can make mistakes.</p>
         </div>
           </>
@@ -668,6 +706,7 @@ function DocumentsLibrary({
   onClose,
   onUseCsv,
   onUse,
+  onReprocess,
 }) {
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
@@ -817,14 +856,21 @@ function DocumentsLibrary({
                     {openedCsvLoading ? "Opening..." : "View table"}
                   </button>
                 ) : (
-                  <button
-                    className="document-reference-button"
-                    type="button"
-                    onClick={() => onUse(document.id)}
-                    disabled={selectedIds.includes(document.id) || selectedIds.length >= 8}
-                  >
-                    {selectedIds.includes(document.id) ? "Selected" : "Use in chat"}
-                  </button>
+                  <div className="document-card-actions">
+                    <button
+                      className="document-reference-button"
+                      type="button"
+                      onClick={() => onUse(document.id)}
+                      disabled={selectedIds.includes(document.id) || selectedIds.length >= 8}
+                    >
+                      {selectedIds.includes(document.id) ? "Selected" : "Use in chat"}
+                    </button>
+                    {document.name.toLowerCase().endsWith(".pdf") && (
+                      <button className="document-reference-button" type="button" onClick={() => onReprocess(document.id)} disabled={busy}>
+                        Refresh PDF text
+                      </button>
+                    )}
+                  </div>
                 )}
               </article>
             );

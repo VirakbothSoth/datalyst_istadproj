@@ -39,7 +39,10 @@ def extract_document_text(filename: str, content: bytes) -> str:
             reader = PdfReader(BytesIO(content))
             pages = []
             for page_number, page in enumerate(reader.pages, start=1):
-                page_text = (page.extract_text() or "").strip()
+                # PDFs often encode every word or visual line as a separate
+                # line. Collapse that layout noise so phrases and headings
+                # remain searchable as normal prose.
+                page_text = re.sub(r"\s+", " ", page.extract_text() or "").strip()
                 if page_text:
                     pages.append(f"[Page {page_number}]\n{page_text}")
             text = "\n\n".join(pages)

@@ -33,6 +33,7 @@ from chat_store import (  # noqa: E402
     list_conversations,
     save_document,
     save_turn,
+    update_document_extracted_text,
 )
 
 SAMPLE_DOCUMENT_NAME = "Sample sales data.csv"
@@ -79,6 +80,38 @@ class ChatRequest(BaseModel):
     provider: str = "auto"
 
 
+class ContextPreviewRequest(BaseModel):
+    document_ids: list[str] = Field(default_factory=list, max_length=8)
+    question: str = Field(min_length=1, max_length=4000)
+
+
+def _extraction_diagnostic(text: str) -> dict:
+    words = re.findall(r"\b\w+\b", text)
+    warnings = []
+    if len(text.strip()) < 100:
+        warnings.append("Very little text was extracted. This PDF may be scanned or image-only.")
+    if len(words) >= 20 and sum(len(word) == 1 for word in words) / len(words) > 0.45:
+        warnings.append("Text extraction looks fragmented. Check the preview before relying on answers.")
+    if text.count("\ufffd") > 3:
+        warnings.append("Some characters could not be decoded. The source PDF may have unusual fonts or encoding.")
+    return {"character_count": len(text), "warnings": warnings}
+
+
+def _refresh_pdf_context(documents: list[dict]) -> list[dict]:
+    """Re-extract PDFs from their stored bytes so old text cannot go stale."""
+    refreshed = []
+    for item in documents:
+        document = dict(item)
+        if Path(document["name"]).suffix.lower() == ".pdf":
+            stored = get_document_file(document["id"])
+            if stored is not None:
+                text = extract_document_text(stored["name"], stored["file_data"])
+                update_document_extracted_text(document["id"], text)
+                document["extracted_text"] = text
+        refreshed.append(document)
+    return refreshed
+
+
 def require_session(authorization: Annotated[str | None, Header()] = None):
     token = authorization.removeprefix("Bearer ") if authorization else ""
     if token not in SESSIONS:
@@ -111,32 +144,100 @@ def dataset_preview(dataset_id: str):
 
 
 def _document_context(documents: list[dict], question: str) -> str:
-    stop_words = {"about", "after", "again", "before", "being", "could", "does", "from", "have", "into", "more", "than", "that", "their", "there", "these", "this", "what", "when", "where", "which", "with", "would", "your"}
+    stop_words = {"about", "after", "again", "before", "being", "could", "does", "from", "have", "into", "more", "than", "that", "their", "there", "these", "this", "what", "when", "where", "which", "with", "would", "your", "will", "study", "learn", "level", "course"}
+    normalized_question = question.lower()
     terms = {
         term for term in re.findall(r"[a-z0-9]{3,}", question.lower())
         if term not in stop_words
     }
+    level = re.search(r"\b(?:l|level\s*)(\d{1,2})\b", normalized_question)
+    if level:
+        terms.add(f"l{int(level.group(1)):02d}")
+        terms.add(f"l{int(level.group(1))}")
+    if any(phrase in normalized_question for phrase in ("first level", "level one", "level 1")):
+        terms.update({"l01", "l1"})
     excerpts = []
     used_characters = 0
 
     for document in documents:
+        if level:
+            target_level = int(level.group(1))
+            # Normalize previously saved PDF text too; existing database rows
+            # may still contain a newline between the heading and its colon.
+            normalized_text = re.sub(r"\s+", " ", document["extracted_text"]).strip()
+            syllabus_headings = list(re.finditer(r"\bL\s*0?(\d{1,2})\s*:", normalized_text, re.IGNORECASE))
+            matching_sections = []
+            for heading_index, heading in enumerate(syllabus_headings):
+                if int(heading.group(1)) != target_level:
+                    continue
+                section_end = (
+                    syllabus_headings[heading_index + 1].start()
+                    if heading_index + 1 < len(syllabus_headings)
+                    else len(normalized_text)
+                )
+                matching_sections.append(normalized_text[heading.start():section_end].strip())
+            if matching_sections:
+                for section in matching_sections:
+                    excerpt = f"[Document: {document['name']} — L{target_level:02d} section]\n{section}"
+                    remaining = 18000 - used_characters
+                    if remaining <= 0:
+                        return "\n\n".join(excerpts)
+                    excerpts.append(excerpt[:remaining])
+                    used_characters += min(len(excerpt), remaining)
+                continue
+            # If this document uses a different heading format, keep its
+            # complete text available for an explicit level question instead
+            # of returning unrelated keyword matches.
+            excerpt = f"[Document: {document['name']} — full text for L{target_level:02d} lookup]\n{normalized_text}"
+            remaining = 18000 - used_characters
+            if remaining > 0:
+                excerpts.append(excerpt[:remaining])
+                used_characters += min(len(excerpt), remaining)
+            continue
+
         chunks = []
         for paragraph in re.split(r"\n\s*\n", document["extracted_text"]):
             paragraph = paragraph.strip()
             if not paragraph:
                 continue
+            # Keep course sections intact when normalized PDF text exposes
+            # syllabus level headings.
+            if re.search(r"\bL\d{1,2}\s*:", paragraph, re.IGNORECASE):
+                sections = re.split(r"(?=\bL\d{1,2}\s*:)", paragraph, flags=re.IGNORECASE)
+                for section in sections:
+                    section = section.strip()
+                    if section:
+                        chunks.extend(section[start:start + 2200] for start in range(0, len(section), 1500))
+                continue
             if len(paragraph) <= 1200:
                 chunks.append(paragraph)
             else:
-                chunks.extend(paragraph[start:start + 1200] for start in range(0, len(paragraph), 1000))
+                # Keep overlap so a heading and the material immediately
+                # following it are available together during retrieval.
+                chunks.extend(paragraph[start:start + 1600] for start in range(0, len(paragraph), 800))
 
         ranked = sorted(
             enumerate(chunks),
             key=lambda item: sum(item[1].lower().count(term) for term in terms),
             reverse=True,
         )
-        matches = [chunk for _, chunk in ranked if any(term in chunk.lower() for term in terms)]
-        chosen = matches[:3] if matches else chunks[:2]
+        matched_indexes = [
+            index for index, chunk in ranked
+            if any(term in chunk.lower() for term in terms)
+            or (level and re.search(rf"\bL0?{int(level.group(1))}\s*:", chunk, re.IGNORECASE))
+        ]
+        if matched_indexes:
+            # Include adjacent windows: a short course code can match its
+            # heading while the actual topic list falls in the next window.
+            selected_indexes = {
+                neighbor
+                for index in matched_indexes[:3]
+                for neighbor in (index - 1, index, index + 1)
+                if 0 <= neighbor < len(chunks)
+            }
+            chosen = [chunks[index] for index in sorted(selected_indexes)]
+        else:
+            chosen = chunks[:2]
         for chunk in chosen:
             excerpt = f"[Document: {document['name']}]\n{chunk}"
             remaining = 18000 - used_characters
@@ -265,7 +366,40 @@ async def upload_document(file: Annotated[UploadFile, File()], _token: str = Dep
             "fingerprint": fingerprint,
         }
         dataset = dataset_preview(dataset_id)
-    return {"document": document, "dataset": dataset}
+    return {"document": document, "dataset": dataset, "diagnostic": _extraction_diagnostic(extracted_text)}
+
+
+@app.post("/api/documents/{document_id}/reprocess")
+def reprocess_document(document_id: str, _token: str = Depends(require_session)):
+    try:
+        document = get_document_file(document_id)
+        if document is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+        text = extract_document_text(document["name"], document["file_data"])
+        update_document_extracted_text(document_id, text)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except ChatStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return {"document": {"id": document_id, "name": document["name"]}, "diagnostic": _extraction_diagnostic(text)}
+
+
+@app.post("/api/documents/context-preview")
+def context_preview(request: ContextPreviewRequest, _token: str = Depends(require_session)):
+    try:
+        selected = get_documents(list(dict.fromkeys(request.document_ids)))
+    except ChatStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    if len(selected) != len(set(request.document_ids)):
+        raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
+    try:
+        selected = _refresh_pdf_context(selected)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except ChatStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    context = _document_context(selected, request.question)
+    return {"context": context, "documents": [item["name"] for item in selected]}
 
 
 @app.post("/api/documents/{document_id}/open")
@@ -421,6 +555,12 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
             raise HTTPException(status_code=503, detail=str(error)) from error
         if len(selected_documents) != len(document_ids):
             raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
+        try:
+            selected_documents = _refresh_pdf_context(selected_documents)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except ChatStoreError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
         context = _document_context(selected_documents, request.question)
         messages = [
             {

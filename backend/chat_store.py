@@ -153,6 +153,23 @@ def get_document_file(document_id: str) -> dict[str, Any] | None:
     return _run(query)
 
 
+def update_document_extracted_text(document_id: str, extracted_text: str) -> None:
+    try:
+        parsed_id = UUID(document_id)
+    except (ValueError, TypeError, AttributeError):
+        raise ChatStoreError("Document not found.")
+
+    def update(cursor):
+        cursor.execute(
+            "UPDATE datalyst_documents SET extracted_text = %s WHERE id = %s",
+            (extracted_text, parsed_id),
+        )
+        if cursor.rowcount == 0:
+            raise ChatStoreError("Document not found.")
+
+    _run(update)
+
+
 def save_document(*, name: str, mime_type: str, fingerprint: str, file_data: bytes, extracted_text: str) -> dict[str, Any]:
     document_id = uuid4()
 
