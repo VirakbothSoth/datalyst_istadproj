@@ -18,6 +18,12 @@ const suggestions = [
   { label: "Find a trend", prompt: "What trends stand out in this dataset?" },
   { label: "Compare categories", prompt: "What is the average price for each category?" },
 ];
+const passwordPlaceholders = [
+  "Only knea pukae can enter",
+  "no, this password isnt '88889999', this is not a wifi pass",
+  "bong sl oun",
+  "guess the password (joking)",
+];
 
 async function api(path, token, options = {}) {
   const headers = new Headers(options.headers || {});
@@ -30,6 +36,7 @@ async function api(path, token, options = {}) {
 }
 
 export default function App() {
+  const [passwordPlaceholder] = useState(() => passwordPlaceholders[Math.floor(Math.random() * passwordPlaceholders.length)]);
   const [token, setToken] = useState(() => sessionStorage.getItem("datalyst-token"));
   const [passwordRequired, setPasswordRequired] = useState(true);
   const [password, setPassword] = useState("");
@@ -296,7 +303,7 @@ export default function App() {
                 id="password"
                 type="password"
                 autoComplete="current-password"
-                placeholder="Enter password"
+                placeholder={passwordPlaceholder}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
