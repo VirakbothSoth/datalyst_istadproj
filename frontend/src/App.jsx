@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, Plus, Settings, X } from "lucide-react";
+import { ArrowUp, Database, FileText, Plus, Settings, X } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { Button } from "./components/ui";
 import bgImage from "../bg.jpg";
@@ -110,7 +110,10 @@ export default function App() {
       const result = await api(`/conversations/${conversationId}`, activeToken);
       setActiveConversationId(result.id);
       setActiveConversation(result);
-      setMessages(result.messages);
+      setMessages(result.messages.map((message) => ({
+        ...message,
+        dataset_name: message.dataset_name || result.dataset_name,
+      })));
       const lastUserMessage = [...result.messages].reverse().find((message) => message.role === "user");
       setSelectedDocumentIds(lastUserMessage?.document_ids || []);
     } catch (err) { setError(err.message); }
@@ -229,7 +232,12 @@ export default function App() {
   async function submitQuestion(value = question) {
     const prompt = value.trim();
     if (!prompt || !dataset || busy) return;
-    const next = [...messages, { role: "user", content: prompt }];
+    const next = [...messages, {
+      role: "user",
+      content: prompt,
+      document_ids: [...selectedDocumentIds],
+      dataset_name: dataset.name,
+    }];
     setMessages(next);
     setQuestion("");
     setBusy(true);
@@ -479,7 +487,14 @@ export default function App() {
           ) : (
             <div className="message-list">
               {messages.map((message, index) => (
-                <Message key={`${index}-${message.role}`} message={message} token={token} animate={message.animate} />
+                <Message
+                  key={`${index}-${message.role}`}
+                  message={message}
+                  token={token}
+                  documents={documents}
+                  datasetName={activeConversation?.dataset_name || dataset?.name}
+                  animate={message.animate}
+                />
               ))}
               {busy && (
                 <div className="typing-row" role="status" aria-label="Generating response">
@@ -846,11 +861,20 @@ function formatCell(value) {
   return String(value).length > 18 ? `${String(value).slice(0, 17)}…` : String(value);
 }
 
-function Message({ message, token }) {
+function Message({ message, token, documents = [], datasetName }) {
+  const sourceDocuments = (message.document_ids || []).map((id) => ({
+    id,
+    name: documents.find((document) => document.id === id)?.name || "Saved document",
+  }));
+  const sourceDataset = sourceDocuments.length ? "" : message.dataset_name || datasetName;
+
   if (message.role === "user") {
     return (
       <div className="user-row">
-        <div className="user-bubble">{message.content}</div>
+        <div className="user-bubble-wrap">
+          <div className="user-bubble">{message.content}</div>
+          <MessageSources documents={sourceDocuments} datasetName={sourceDataset} label="Applied" />
+        </div>
       </div>
     );
   }
@@ -869,6 +893,7 @@ function Message({ message, token }) {
       <div className="assistant-answer">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content || ""}</ReactMarkdown>
       </div>
+      <MessageSources documents={sourceDocuments} datasetName={sourceDataset} label="Sources" />
       {message.tool_calls?.length > 0 && (
         <details className="tool-details">
           <summary>
@@ -893,5 +918,27 @@ function Message({ message, token }) {
         </details>
       )}
     </article>
+  );
+}
+
+function MessageSources({ documents, datasetName, label }) {
+  if (!documents.length && !datasetName) return null;
+
+  return (
+    <div className="message-sources" aria-label={`${label} for this message`}>
+      <span className="message-sources-label">{label}</span>
+      {documents.map((document) => (
+        <span className="message-source-chip" key={document.id} title={document.name}>
+          <FileText size={13} aria-hidden="true" />
+          {document.name}
+        </span>
+      ))}
+      {datasetName && (
+        <span className="message-source-chip" title={datasetName}>
+          <Database size={13} aria-hidden="true" />
+          {datasetName}
+        </span>
+      )}
+    </div>
   );
 }
