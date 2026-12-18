@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, ChevronDown, Plus } from "lucide-react";
+import { ArrowUp, Plus, Settings, X } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import bgImage from "../bg.jpg";
 
@@ -46,6 +46,7 @@ export default function App() {
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [activeConversation, setActiveConversation] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState(() => localStorage.getItem("datalyst-theme") || "system");
   const [viewMode, setViewMode] = useState("chat");
   const [documents, setDocuments] = useState([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
@@ -56,6 +57,17 @@ export default function App() {
   const [documentBusy, setDocumentBusy] = useState(false);
   const documentInput = useRef(null);
   const bottomRef = useRef(null);
+
+  useEffect(() => {
+    localStorage.setItem("datalyst-theme", theme);
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const applyTheme = () => {
+      document.documentElement.dataset.theme = theme === "system" ? (media.matches ? "light" : "dark") : theme;
+    };
+    applyTheme();
+    media.addEventListener("change", applyTheme);
+    return () => media.removeEventListener("change", applyTheme);
+  }, [theme]);
 
   const loadSample = useCallback(async (activeToken) => {
     setError("");
@@ -389,39 +401,12 @@ export default function App() {
             <button
               className="settings-toggle"
               type="button"
-              onClick={() => setSettingsOpen((open) => !open)}
-              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Open settings"
+              title="Settings"
             >
-              <span>Settings</span>
-              <ChevronDown className="settings-chevron" size={16} aria-hidden="true" />
+              <Settings size={19} strokeWidth={1.8} aria-hidden="true" />
             </button>
-            {settingsOpen && (
-              <div className="settings-content">
-                <section className="workspace-section">
-                  <label className="section-label" htmlFor="provider-select">Preferred model</label>
-                  <select
-                    id="provider-select"
-                    className="select-input"
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
-                  >
-                    <option value="auto">Auto (configured order)</option>
-                    {providers.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}{item.model ? ` · ${item.model}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="muted-note">Falls back in the configured provider order.</p>
-                </section>
-
-                <section className="workspace-section privacy-card">
-                  <span className="section-label">Privacy</span>
-                  <p>Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.</p>
-                </section>
-                <button className="secondary-button" type="button" onClick={signOut}>Sign out</button>
-              </div>
-            )}
           </section>
         </div>
       </aside>
@@ -604,6 +589,43 @@ export default function App() {
           </div>
         )}
       </main>
+      {settingsOpen && (
+        <div className="settings-overlay" onClick={() => setSettingsOpen(false)}>
+          <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}>
+            <header className="settings-dialog-header">
+              <h2 id="settings-title">Settings</h2>
+              <button className="settings-close" type="button" onClick={() => setSettingsOpen(false)} aria-label="Close settings">
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            <div className="settings-content">
+              <section className="workspace-section">
+                <label className="section-label" htmlFor="theme-select">Appearance</label>
+                <select id="theme-select" className="select-input" value={theme} onChange={(e) => setTheme(e.target.value)}>
+                  <option value="system">Match system</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </section>
+              <section className="workspace-section">
+                <label className="section-label" htmlFor="provider-select">Preferred model</label>
+                <select id="provider-select" className="select-input" value={provider} onChange={(e) => setProvider(e.target.value)}>
+                  <option value="auto">Auto (configured order)</option>
+                  {providers.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}{item.model ? ` · ${item.model}` : ""}</option>
+                  ))}
+                </select>
+                <p className="muted-note">Falls back in the configured provider order.</p>
+              </section>
+              <section className="workspace-section privacy-card">
+                <span className="section-label">Privacy</span>
+                <p>Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.</p>
+              </section>
+              <button className="secondary-button" type="button" onClick={signOut}>Sign out</button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

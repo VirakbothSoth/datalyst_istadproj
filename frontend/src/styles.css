@@ -27,6 +27,55 @@
   color-scheme: dark;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --surface-2: #edf1f7;
+  --surface-3: #e3e9f2;
+  --border: rgba(51, 65, 85, 0.14);
+  --border-strong: rgba(51, 65, 85, 0.28);
+  --text: #172033;
+  --text-secondary: #3e4b60;
+  --muted: #68778d;
+  --accent: #2563eb;
+  --accent-bright: #1d4ed8;
+  --accent-deep: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  scrollbar-color: #c3ccda transparent;
+}
+
+:root[data-theme="light"] .auth-shade {
+  background: linear-gradient(180deg, rgba(245, 247, 251, 0.28) 0%, rgba(245, 247, 251, 0.58) 100%);
+}
+
+:root[data-theme="light"] .scene-bg {
+  opacity: 0.56;
+  filter: saturate(1.2) contrast(1.08);
+}
+
+:root[data-theme="light"] .auth-panel {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+:root[data-theme="light"] .login-form input:focus {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .user-bubble {
+  border-color: rgba(37, 99, 235, 0.2);
+  background: #e8f0ff;
+}
+
+:root[data-theme="light"] .assistant-message pre,
+:root[data-theme="light"] .assistant-message code {
+  color: #23314a;
+}
+
+:root[data-theme="light"] .settings-overlay {
+  background: rgba(28, 39, 57, 0.35);
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: #2b384c transparent;
@@ -440,24 +489,74 @@ summary:focus-visible {
 
 .settings-toggle {
   display: flex;
-  width: 100%;
-  min-block-size: 2.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--bg);
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-align: left;
+  background: transparent;
+  color: var(--muted);
   transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .settings-toggle:hover {
   border-color: var(--border-strong);
   background: var(--surface-2);
+  color: var(--text);
+}
+
+.settings-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(3, 6, 12, 0.68);
+  backdrop-filter: blur(3px);
+}
+
+.settings-dialog {
+  width: min(100%, 440px);
+  max-height: min(80vh, 620px);
+  overflow-y: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+
+.settings-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-dialog-header h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.settings-close {
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.settings-close:hover {
+  background: var(--surface-3);
   color: var(--text);
 }
 
@@ -471,7 +570,7 @@ summary:focus-visible {
 }
 
 .settings-content {
-  padding: 0.5rem 0.25rem 0.25rem;
+  padding: 0.5rem 0 0.25rem;
 }
 
 .settings-content .workspace-section {
