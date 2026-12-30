@@ -64,7 +64,7 @@ export default function App() {
   const [selectedDocumentIds, setSelectedDocumentIds] = useState([]);
   const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
-  const [contextPreview, setContextPreview] = useState("");
+  const [contextPreview, setContextPreview] = useState(null);
   const [contextPreviewLoading, setContextPreviewLoading] = useState(false);
   const documentInput = useRef(null);
   const bottomRef = useRef(null);
@@ -221,7 +221,7 @@ export default function App() {
 
   useEffect(() => {
     if (!question.trim() || selectedDocumentIds.length === 0 || !token) {
-      setContextPreview("");
+      setContextPreview(null);
       return undefined;
     }
     let active = true;
@@ -230,8 +230,8 @@ export default function App() {
       api("/documents/context-preview", token, {
         method: "POST",
         body: JSON.stringify({ document_ids: selectedDocumentIds, question }),
-      }).then((result) => { if (active) setContextPreview(result.context); })
-        .catch(() => { if (active) setContextPreview(""); })
+      }).then((result) => { if (active) setContextPreview(result); })
+        .catch(() => { if (active) setContextPreview(null); })
         .finally(() => { if (active) setContextPreviewLoading(false); });
     }, 350);
     return () => { active = false; window.clearTimeout(timer); };
@@ -624,10 +624,42 @@ export default function App() {
               <ArrowUp size={19} strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
+          {selectedDocumentIds.length > 0 && (
+            <div className="selected-document-chips" aria-label="Selected documents">
+              {selectedDocumentIds.map((documentId) => {
+                const document = documents.find((item) => item.id === documentId);
+                return (
+                  <span className="selected-document-chip" key={documentId} title={document?.name || "Saved document"}>
+                    <FileText size={13} aria-hidden="true" />
+                    <span>{document?.name || "Saved document"}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${document?.name || "document"}`}
+                      title="Remove document"
+                      onClick={() => toggleDocumentReference(documentId)}
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
           {selectedDocumentIds.length > 0 && question.trim() && (
             <details className="context-preview">
               <summary>{contextPreviewLoading ? "Preparing document preview..." : "Preview text sent to AI"}</summary>
-              <pre>{contextPreview || "No matching text available yet."}</pre>
+              {contextPreview?.sources?.length > 0 && (
+                <ul className="context-preview-sources" aria-label="Files included in preview">
+                  {contextPreview.sources.map((source) => (
+                    <li key={source.name}>
+                      <FileText size={13} aria-hidden="true" />
+                      <span>{source.name}</span>
+                      <small>{source.matched ? `${source.excerpt_count} excerpt${source.excerpt_count === 1 ? "" : "s"} matched` : "No matching excerpt"}</small>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <pre>{contextPreview?.context || "No matching text available yet."}</pre>
             </details>
           )}
           <p className="composer-note">AI can make mistakes.</p>
