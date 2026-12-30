@@ -11,6 +11,7 @@ MAX_EXTRACTED_CHARACTERS = 1_000_000
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_DOCX_UNCOMPRESSED_BYTES = 30 * 1024 * 1024
 MAX_PDF_PAGES = 500
+EXTRACTOR_VERSION = 1
 SUPPORTED_EXTENSIONS = {".csv", ".pdf", ".docx", ".txt", ".md"}
 
 
@@ -130,6 +131,7 @@ def extract_document(filename: str, content: bytes) -> tuple[str, dict]:
     if extension == ".docx":
         warnings.append("DOCX pagination is not available in this extractor; citations use document text rather than page numbers.")
     diagnostic = {
+        "extractor_version": EXTRACTOR_VERSION,
         "detected_type": extension.lstrip("."),
         "page_count": page_count,
         "extraction_method": method,

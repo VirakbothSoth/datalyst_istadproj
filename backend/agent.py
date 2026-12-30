@@ -180,12 +180,7 @@ def run_agent(question, df, history=None, preferred_provider=None):
                     "result": result_text,
                 }
             )
-            logger.info(
-                "Tool call name=%s arguments=%s result=%s",
-                name,
-                arguments,
-                result_text,
-            )
+            logger.info("Tool call name=%s", name)
             messages.append(
                 {
                     "role": "tool",

@@ -1,19 +1,23 @@
 """FastAPI adapter for the existing Datalyst analysis engine."""
 import io
 import json
+import logging
 import mimetypes
 import re
 import secrets
 import sys
+import time
+from collections import defaultdict, deque
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -24,9 +28,11 @@ from auth import password_matches  # noqa: E402
 from llm import LLMProviderError, call_llm, get_last_model, get_last_provider  # noqa: E402
 from prompts import DOCUMENT_SYSTEM_PROMPT  # noqa: E402
 from tools import load_csv  # noqa: E402
-from document_utils import MAX_UPLOAD_BYTES, extract_document, extract_document_text  # noqa: E402
+from document_utils import EXTRACTOR_VERSION, MAX_UPLOAD_BYTES, extract_document, extract_document_text  # noqa: E402
 from chat_store import (  # noqa: E402
     ChatStoreError,
+    delete_conversation as delete_conversation_record,
+    delete_document as delete_document_record,
     ensure_sample_document,
     get_conversation,
     get_document_file,
@@ -36,6 +42,8 @@ from chat_store import (  # noqa: E402
     save_turn,
     update_document_extracted_text,
 )
+
+logger = logging.getLogger(__name__)
 
 SAMPLE_DOCUMENT_NAME = "Sample sales data.csv"
 
@@ -55,12 +63,60 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_parse_cors_origins(config.CORS_ORIGINS),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
-SESSIONS: set[str] = set()
+SESSION_TTL_SECONDS = 12 * 60 * 60
+SESSIONS: dict[str, float] = {}
 DATASETS: dict[str, dict] = {}
+MAX_DATASETS = 64
+LOGIN_FAILURE_LIMIT = 5
+LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
+LOGIN_FAILURES: dict[str, deque[float]] = defaultdict(deque)
+MAX_HISTORY_MESSAGES = 20
+MAX_HISTORY_CHARACTERS = 20_000
+
+
+def _store_dataset(dataset_id: str, entry: dict) -> None:
+    DATASETS.pop(dataset_id, None)
+    while len(DATASETS) >= MAX_DATASETS:
+        DATASETS.pop(next(iter(DATASETS)))
+    DATASETS[dataset_id] = entry
+
+
+def get_dataset(dataset_id: str, document_id: str | None = None) -> dict | None:
+    entry = DATASETS.get(dataset_id)
+    if entry is not None or not document_id:
+        return entry
+    document = get_document_file(document_id)
+    if document is None or Path(document["name"]).suffix.lower() != ".csv":
+        return None
+    frame = load_csv(io.BytesIO(document["file_data"]))
+    if frame.empty or len(frame.columns) == 0:
+        return None
+    entry = {
+        "name": document["name"],
+        "frame": frame,
+        "fingerprint": document["fingerprint"],
+    }
+    _store_dataset(dataset_id, entry)
+    return entry
+
+
+def _limit_history(history: list[dict]) -> list[dict]:
+    """Keep the newest chat messages within count and character budgets."""
+    remaining = MAX_HISTORY_CHARACTERS
+    limited = []
+    for message in reversed(history[-MAX_HISTORY_MESSAGES:]):
+        if remaining <= 0:
+            break
+        content = str(message.get("content", ""))
+        if len(content) > remaining:
+            content = content[-remaining:]
+        limited.append({"role": message["role"], "content": content})
+        remaining -= len(content)
+    return list(reversed(limited))
 class LoginRequest(BaseModel):
     password: str
 
@@ -71,6 +127,7 @@ class DatasetRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     dataset_id: str
+    dataset_document_id: str | None = None
     question: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None
     document_ids: list[str] = Field(default_factory=list, max_length=8)
@@ -84,11 +141,15 @@ class ContextPreviewRequest(BaseModel):
 
 
 def _refresh_pdf_context(documents: list[dict]) -> list[dict]:
-    """Re-extract PDFs from their stored bytes so old text cannot go stale."""
+    """Refresh PDFs only when saved extraction predates the current version."""
     refreshed = []
     for item in documents:
         document = dict(item)
-        if Path(document["name"]).suffix.lower() == ".pdf":
+        saved_version = (document.get("diagnostic") or {}).get("extractor_version")
+        if (
+            Path(document["name"]).suffix.lower() == ".pdf"
+            and saved_version != EXTRACTOR_VERSION
+        ):
             stored = get_document_file(document["id"])
             if stored is not None:
                 text, diagnostic = extract_document(stored["name"], stored["file_data"])
@@ -101,19 +162,17 @@ def _refresh_pdf_context(documents: list[dict]) -> list[dict]:
 
 def require_session(authorization: Annotated[str | None, Header()] = None):
     token = authorization.removeprefix("Bearer ") if authorization else ""
-    if token not in SESSIONS:
+    expires_at = SESSIONS.get(token)
+    if expires_at is None or expires_at <= time.monotonic():
+        SESSIONS.pop(token, None)
         raise HTTPException(status_code=401, detail="Your session has expired. Sign in again.")
     return token
 
 
 def require_chart_session(
     authorization: Annotated[str | None, Header()] = None,
-    access_token: str | None = Query(default=None),
 ):
-    token = authorization.removeprefix("Bearer ") if authorization else access_token or ""
-    if token not in SESSIONS:
-        raise HTTPException(status_code=401, detail="Your session has expired. Sign in again.")
-    return token
+    return require_session(authorization)
 
 
 def dataset_preview(dataset_id: str):
@@ -130,7 +189,7 @@ def dataset_preview(dataset_id: str):
     }
 
 
-def _document_context(documents: list[dict], question: str) -> str:
+def _document_context(documents: list[dict], question: str, previous_question: str | None = None) -> str:
     stop_words = {
         "about", "after", "again", "also", "been", "before", "being", "between",
         "both", "could", "does", "doing", "each", "from", "have", "having", "into",
@@ -139,6 +198,9 @@ def _document_context(documents: list[dict], question: str) -> str:
         "very", "what", "when", "where", "which", "while", "with", "would", "your",
         "tell", "show", "give", "find", "explain", "study", "learn", "level", "course",
         "document", "documents", "file", "files", "say", "says", "are", "is", "any",
+        "the", "and", "for", "you", "can", "could", "would", "it", "its", "on",
+        "please", "elaborate", "more", "why", "how", "does", "did", "was", "were",
+        "a", "an", "i", "me", "my", "we", "our", "them", "then", "as", "at",
     }
     normalized_question = question.casefold()
     def token_set(value: str) -> set[str]:
@@ -150,6 +212,9 @@ def _document_context(documents: list[dict], question: str) -> str:
         return tokens
 
     terms = {term for term in token_set(normalized_question) if term not in stop_words}
+    if not terms and previous_question:
+        normalized_question = previous_question.casefold()
+        terms = {term for term in token_set(normalized_question) if term not in stop_words}
     level = re.search(r"\b(?:l|level\s*)(\d{1,2})\b", normalized_question)
     asks_level_count = bool(
         re.search(r"\bhow many\b.*\b(levels?|stages?)\b|\bcount\b.*\b(levels?|stages?)\b", normalized_question)
@@ -266,7 +331,7 @@ def _document_context(documents: list[dict], question: str) -> str:
                 if 0 <= neighbor < len(chunks)
             }
             chosen = [chunks[index] for index in sorted(selected_indexes)]
-        elif not terms or re.search(r"\b(?:summari[sz]e|summary|overview|describe)\b", normalized_question):
+        elif re.search(r"\b(?:summari[sz]e|summary|overview|describe)\b", normalized_question):
             # Generic prompts such as "summarize this" have no useful lexical
             # anchors, so provide a small opening sample of the selected file.
             chosen = chunks[:2]
@@ -303,29 +368,44 @@ def public_config():
 
 
 @app.post("/api/login")
-def login(request: LoginRequest):
+def login(request: LoginRequest, client_request: Request):
     if not config.APP_PASSWORD:
         raise HTTPException(status_code=503, detail="Set APP_PASSWORD in the project .env file first.")
+    client_ip = client_request.client.host if client_request.client else "unknown"
+    failures = LOGIN_FAILURES[client_ip]
+    now = time.monotonic()
+    while failures and failures[0] <= now - LOGIN_FAILURE_WINDOW_SECONDS:
+        failures.popleft()
+    if len(failures) >= LOGIN_FAILURE_LIMIT:
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Try again later.")
     if not password_matches(request.password, config.APP_PASSWORD):
+        failures.append(now)
         raise HTTPException(status_code=401, detail="That password did not match.")
+    LOGIN_FAILURES.pop(client_ip, None)
     token = secrets.token_urlsafe(32)
-    SESSIONS.add(token)
+    SESSIONS[token] = now + SESSION_TTL_SECONDS
     return {"token": token}
 
 
 @app.post("/api/logout")
 def logout(_token: str = Depends(require_session)):
-    SESSIONS.discard(_token)
+    SESSIONS.pop(_token, None)
     return {"ok": True}
 
 
 @app.get("/api/providers")
 def providers(_token: str = Depends(require_session)):
     choices = []
-    if config.GEMINI_API_KEY and (config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL):
-        choices.append({"id": "gemini", "name": "Gemini", "model": config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL})
-    if config.GROQ_API_KEY and config.GROQ_MODEL:
-        choices.append({"id": "groq", "name": "Groq", "model": config.GROQ_MODEL})
+    for slot in config.API_KEY_SLOTS:
+        if slot["api_key"]:
+            model = slot["model"] or slot["fallback_model"]
+            if not model:
+                continue
+            choices.append({
+                "id": slot["id"],
+                "name": slot["name"],
+                "model": model,
+            })
     return {"providers": choices}
 
 
@@ -358,6 +438,16 @@ def documents(_token: str = Depends(require_session)):
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
+@app.delete("/api/documents/{document_id}")
+def remove_document(document_id: str, _token: str = Depends(require_session)):
+    try:
+        delete_document_record(document_id)
+    except ChatStoreError as error:
+        status = 404 if "not found" in str(error).lower() else 503
+        raise HTTPException(status_code=status, detail=str(error)) from error
+    return {"ok": True}
+
+
 @app.post("/api/documents")
 async def upload_document(file: Annotated[UploadFile, File()], _token: str = Depends(require_session)):
     if not file.filename:
@@ -367,14 +457,14 @@ async def upload_document(file: Annotated[UploadFile, File()], _token: str = Dep
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Documents must be 15 MB or smaller.")
     try:
-        extracted_text, diagnostic = extract_document(name, content)
+        extracted_text, diagnostic = await run_in_threadpool(extract_document, name, content)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
     frame = None
     if Path(name).suffix.lower() == ".csv":
         try:
-            frame = load_csv(io.BytesIO(content))
+            frame = await run_in_threadpool(load_csv, io.BytesIO(content))
             if frame.empty or len(frame.columns) == 0:
                 raise ValueError("The CSV does not contain any data rows.")
         except Exception as error:
@@ -383,7 +473,8 @@ async def upload_document(file: Annotated[UploadFile, File()], _token: str = Dep
     mime_type = mimetypes.guess_type(name)[0] or file.content_type or "application/octet-stream"
     fingerprint = sha256(content).hexdigest()
     try:
-        document = save_document(
+        document = await run_in_threadpool(
+            save_document,
             name=name,
             mime_type=mime_type,
             fingerprint=fingerprint,
@@ -397,11 +488,11 @@ async def upload_document(file: Annotated[UploadFile, File()], _token: str = Dep
     dataset = None
     if frame is not None:
         dataset_id = str(uuid4())
-        DATASETS[dataset_id] = {
+        _store_dataset(dataset_id, {
             "name": name,
             "frame": frame,
             "fingerprint": fingerprint,
-        }
+        })
         dataset = dataset_preview(dataset_id)
     return {"document": document, "dataset": dataset, "diagnostic": diagnostic}
 
@@ -465,11 +556,11 @@ def open_document(document_id: str, _token: str = Depends(require_session)):
     except Exception as error:
         raise HTTPException(status_code=400, detail=f"Could not open that CSV: {error}") from error
     dataset_id = str(uuid4())
-    DATASETS[dataset_id] = {
+    _store_dataset(dataset_id, {
         "name": document["name"],
         "frame": frame,
         "fingerprint": document["fingerprint"],
-    }
+    })
     return {"document": {"id": document["id"], "name": document["name"]}, "dataset": dataset_preview(dataset_id)}
 
 
@@ -524,6 +615,16 @@ def conversation(conversation_id: str, _token: str = Depends(require_session)):
     return result
 
 
+@app.delete("/api/conversations/{conversation_id}")
+def remove_conversation(conversation_id: str, _token: str = Depends(require_session)):
+    try:
+        delete_conversation_record(conversation_id)
+    except ChatStoreError as error:
+        status = 404 if "not found" in str(error).lower() else 503
+        raise HTTPException(status_code=status, detail=str(error)) from error
+    return {"ok": True}
+
+
 @app.post("/api/datasets/sample")
 def use_sample(_request: DatasetRequest, _token: str = Depends(require_session)):
     dataset_id = str(uuid4())
@@ -531,44 +632,17 @@ def use_sample(_request: DatasetRequest, _token: str = Depends(require_session))
     sample_bytes = sample_path.read_bytes()
     raw_fingerprint, normalized_fingerprint = _sample_fingerprints(sample_bytes)
     frame = load_csv(sample_path)
-    DATASETS[dataset_id] = {
+    _store_dataset(dataset_id, {
         "name": "Sample sales data",
         "frame": frame,
         "fingerprint": normalized_fingerprint,
         "alt_fingerprints": {raw_fingerprint, normalized_fingerprint},
-    }
-    return dataset_preview(dataset_id)
-
-
-@app.post("/api/datasets/upload")
-async def upload_dataset(file: Annotated[UploadFile, File()], _token: str = Depends(require_session)):
-    if not file.filename or Path(file.filename).suffix.lower() != ".csv":
-        raise HTTPException(status_code=400, detail="Choose a CSV file.")
-    contents = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(contents) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="CSV files must be 15 MB or smaller.")
-    dataset_id = str(uuid4())
-    try:
-        import io
-        frame = load_csv(io.BytesIO(contents))
-        if frame.empty or len(frame.columns) == 0:
-            raise ValueError("The CSV does not contain any data rows.")
-    except Exception as error:
-        raise HTTPException(status_code=400, detail=f"Could not read that CSV: {error}") from error
-    DATASETS[dataset_id] = {
-        "name": Path(file.filename).name,
-        "frame": frame,
-        "fingerprint": sha256(contents).hexdigest(),
-    }
+    })
     return dataset_preview(dataset_id)
 
 
 @app.post("/api/chat")
 def chat(request: ChatRequest, _token: str = Depends(require_session)):
-    entry = DATASETS.get(request.dataset_id)
-    if entry is None:
-        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
-
     document_ids = list(dict.fromkeys(request.document_ids))
     conversation_id = request.conversation_id or str(uuid4())
     turn_id = str(uuid4())
@@ -578,6 +652,17 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
         raise HTTPException(status_code=503, detail=str(error)) from error
     if request.conversation_id and stored_conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
+    dataset_document_id = request.dataset_document_id or (
+        str(stored_conversation["dataset_document_id"])
+        if stored_conversation and stored_conversation.get("dataset_document_id")
+        else None
+    )
+    try:
+        entry = get_dataset(request.dataset_id, dataset_document_id)
+    except ChatStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Dataset not found. Upload it again.")
     valid_fingerprints = {entry["fingerprint"], *entry.get("alt_fingerprints", ())}
     if stored_conversation and not document_ids and stored_conversation["dataset_fingerprint"] not in valid_fingerprints:
         raise HTTPException(
@@ -591,9 +676,11 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
             {"role": message["role"], "content": message["content"]}
             for message in stored_conversation["messages"]
         ]
+    history = _limit_history(history)
 
-    provider = request.provider if request.provider in {"gemini", "groq"} else None
+    provider = request.provider if request.provider in {"groq", "alpha", "beta", "gamma"} else None
     calls = []
+    csv_document = None
     if document_ids:
         try:
             selected_documents = get_documents(document_ids)
@@ -601,13 +688,31 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
             raise HTTPException(status_code=503, detail=str(error)) from error
         if len(selected_documents) != len(document_ids):
             raise HTTPException(status_code=404, detail="One or more selected documents were not found.")
+        csv_document = next((item for item in selected_documents if Path(item["name"]).suffix.lower() == ".csv"), None)
+        if csv_document:
+            try:
+                stored_csv = get_document_file(csv_document["id"])
+                if stored_csv is None:
+                    raise HTTPException(status_code=404, detail="CSV document not found.")
+                analysis_frame = load_csv(io.BytesIO(stored_csv["file_data"]))
+            except ChatStoreError as error:
+                raise HTTPException(status_code=503, detail=str(error)) from error
+            except Exception as error:
+                raise HTTPException(status_code=400, detail=f"Could not read that CSV: {error}") from error
+        else:
+            analysis_frame = entry["frame"]
+    else:
+        analysis_frame = entry["frame"]
+
+    if document_ids and csv_document is None:
         try:
             selected_documents = _refresh_pdf_context(selected_documents)
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
         except ChatStoreError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
-        context = _document_context(selected_documents, request.question)
+        previous_question = next((message["content"] for message in reversed(history) if message["role"] == "user"), None)
+        context = _document_context(selected_documents, request.question, previous_question)
         messages = [
             {"role": "system", "content": DOCUMENT_SYSTEM_PROMPT},
             *history,
@@ -619,16 +724,24 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
         try:
             response = call_llm(messages, preferred_provider=provider)
         except LLMProviderError as error:
-            raise HTTPException(status_code=503, detail=str(error)) from error
+            logger.error("LLM request failed: %s", error)
+            raise HTTPException(
+                status_code=503,
+                detail="The AI service could not complete this request. Please try again later.",
+            ) from error
         answer = response.content or "I could not find an answer in the selected documents."
         response_provider = get_last_provider()
         response_model = get_last_model()
         rounds_used = 1
     else:
         try:
-            result = run_agent(request.question, entry["frame"], history=history, preferred_provider=provider)
+            result = run_agent(request.question, analysis_frame, history=history, preferred_provider=provider)
         except LLMProviderError as error:
-            raise HTTPException(status_code=503, detail=str(error)) from error
+            logger.error("LLM request failed: %s", error)
+            raise HTTPException(
+                status_code=503,
+                detail="The AI service could not complete this request. Please try again later.",
+            ) from error
         answer = result.final_answer
         response_provider = result.provider
         response_model = result.model
@@ -654,6 +767,7 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
             model=response_model,
             tool_calls=calls,
             document_ids=document_ids,
+            dataset_document_id=dataset_document_id,
         )
     except ChatStoreError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error

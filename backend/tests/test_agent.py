@@ -108,6 +108,24 @@ def test_agent_returns_tool_error_to_llm(monkeypatch):
     assert "operation" in seen_messages[1][-1]["content"]
 
 
+def test_agent_info_logs_do_not_include_tool_values(monkeypatch, caplog):
+    responses = [
+        tool_call_message(
+            name="get_rows",
+            arguments='{"limit":1,"filters":[{"column":"note","comparator":"contains","value":"private-marker"}]}',
+        ),
+        final_message("One row matched."),
+    ]
+    monkeypatch.setattr(agent, "call_llm", lambda *_args, **_kwargs: responses.pop(0))
+    monkeypatch.setattr(agent, "get_last_model", lambda: "test-model")
+    monkeypatch.setattr(agent, "get_last_provider", lambda: "test")
+
+    with caplog.at_level("INFO", logger="agent"):
+        agent.run_agent("Find the private value", pd.DataFrame({"note": ["private-marker"]}))
+
+    assert "private-marker" not in caplog.text
+
+
 def test_agent_accepts_groq_style_tool_message(monkeypatch):
     responses = [
         tool_call_message(

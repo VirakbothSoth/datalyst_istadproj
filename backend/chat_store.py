@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from threading import Lock
 from typing import Any, Callable
 from uuid import UUID, uuid4
 
@@ -9,6 +10,11 @@ import config
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+try:
+    from psycopg_pool import ConnectionPool
+except ImportError:  # pragma: no cover - installed by requirements.txt
+    ConnectionPool = None
 
 
 class ChatStoreError(RuntimeError):
@@ -22,6 +28,7 @@ _SCHEMA = (
         title TEXT NOT NULL,
         dataset_name TEXT NOT NULL,
         dataset_fingerprint TEXT NOT NULL,
+        dataset_document_id UUID,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
@@ -42,6 +49,7 @@ _SCHEMA = (
     )
     """,
     "ALTER TABLE datalyst_messages ADD COLUMN IF NOT EXISTS document_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
+    "ALTER TABLE datalyst_conversations ADD COLUMN IF NOT EXISTS dataset_document_id UUID",
     """
     CREATE TABLE IF NOT EXISTS datalyst_documents (
         id UUID PRIMARY KEY,
@@ -59,6 +67,50 @@ _SCHEMA = (
     "CREATE INDEX IF NOT EXISTS datalyst_messages_conversation_idx ON datalyst_messages (conversation_id, id)",
 )
 
+_pool = None
+_pool_url = None
+_schema_ready = False
+_pool_lock = Lock()
+_schema_lock = Lock()
+
+
+def _get_pool():
+    global _pool, _pool_url, _schema_ready
+    with _pool_lock:
+        if _pool is not None and _pool_url != config.DATABASE_URL:
+            _pool.close()
+            _pool = None
+            _schema_ready = False
+        if _pool is None:
+            if ConnectionPool is None:
+                raise ChatStoreError("psycopg pool support is not installed.")
+            _pool = ConnectionPool(
+                config.DATABASE_URL,
+                min_size=1,
+                max_size=10,
+                kwargs={
+                    "connect_timeout": 10,
+                    "prepare_threshold": None,
+                    "row_factory": dict_row,
+                },
+                open=True,
+            )
+            _pool_url = config.DATABASE_URL
+            _schema_ready = False
+        return _pool
+
+
+def _ensure_schema(connection) -> None:
+    global _schema_ready
+    with _schema_lock:
+        if _schema_ready:
+            return
+        with connection.cursor() as cursor:
+            for statement in _SCHEMA:
+                cursor.execute(statement)
+        connection.commit()
+        _schema_ready = True
+
 
 def _run(operation: Callable[[Any], Any]) -> Any:
     if not config.DATABASE_URL:
@@ -67,15 +119,10 @@ def _run(operation: Callable[[Any], Any]) -> Any:
     last_error: Exception | None = None
     for attempt in range(2):
         try:
-            with psycopg.connect(
-                config.DATABASE_URL,
-                connect_timeout=10,
-                prepare_threshold=None,
-                row_factory=dict_row,
-            ) as connection:
+            pool = _get_pool()
+            with pool.connection() as connection:
+                _ensure_schema(connection)
                 with connection.cursor() as cursor:
-                    for statement in _SCHEMA:
-                        cursor.execute(statement)
                     result = operation(cursor)
                 return result
         except (psycopg.OperationalError, psycopg.InterfaceError) as error:
@@ -105,6 +152,20 @@ def list_documents() -> list[dict[str, Any]]:
         return rows
 
     return _run(query)
+
+
+def delete_document(document_id: str) -> None:
+    try:
+        parsed_id = UUID(document_id)
+    except (ValueError, TypeError, AttributeError):
+        raise ChatStoreError("Document not found.")
+
+    def remove(cursor):
+        cursor.execute("DELETE FROM datalyst_documents WHERE id = %s", (parsed_id,))
+        if cursor.rowcount == 0:
+            raise ChatStoreError("Document not found.")
+
+    _run(remove)
 
 
 def get_documents(document_ids: list[str]) -> list[dict[str, Any]]:
@@ -195,9 +256,6 @@ def save_document(*, name: str, mime_type: str, fingerprint: str, file_data: byt
     return _run(save)
 
 
-SAMPLE_DOCUMENT_NAMES = ("Sample sales data.csv", "sample_sales.csv")
-
-
 def ensure_sample_document(
     *,
     name: str,
@@ -215,10 +273,10 @@ def ensure_sample_document(
             """
             SELECT id, name
             FROM datalyst_documents
-            WHERE fingerprint = ANY(%s) OR name = ANY(%s)
+            WHERE fingerprint = ANY(%s)
             ORDER BY created_at ASC, id ASC
             """,
-            ([raw_fingerprint, normalized_fingerprint], list(SAMPLE_DOCUMENT_NAMES)),
+            ([raw_fingerprint, normalized_fingerprint],),
         )
         matches = cursor.fetchall()
         if matches:
@@ -264,7 +322,7 @@ def list_conversations() -> list[dict[str, Any]]:
     def query(cursor):
         cursor.execute(
             """
-            SELECT id, title, dataset_name, dataset_fingerprint, created_at, updated_at
+            SELECT id, title, dataset_name, dataset_fingerprint, dataset_document_id, created_at, updated_at
             FROM datalyst_conversations
             ORDER BY updated_at DESC
             LIMIT 100
@@ -287,7 +345,7 @@ def get_conversation(conversation_id: str) -> dict[str, Any] | None:
     def query(cursor):
         cursor.execute(
             """
-            SELECT id, title, dataset_name, dataset_fingerprint, created_at, updated_at
+            SELECT id, title, dataset_name, dataset_fingerprint, dataset_document_id, created_at, updated_at
             FROM datalyst_conversations
             WHERE id = %s
             """,
@@ -312,6 +370,20 @@ def get_conversation(conversation_id: str) -> dict[str, Any] | None:
     return _run(query)
 
 
+def delete_conversation(conversation_id: str) -> None:
+    try:
+        parsed_id = UUID(conversation_id)
+    except (ValueError, TypeError, AttributeError):
+        raise ChatStoreError("Conversation not found.")
+
+    def remove(cursor):
+        cursor.execute("DELETE FROM datalyst_conversations WHERE id = %s", (parsed_id,))
+        if cursor.rowcount == 0:
+            raise ChatStoreError("Conversation not found.")
+
+    _run(remove)
+
+
 def save_turn(
     *,
     conversation_id: str,
@@ -324,6 +396,7 @@ def save_turn(
     model: str | None,
     tool_calls: list[dict[str, Any]],
     document_ids: list[str],
+    dataset_document_id: str | None = None,
 ) -> str:
     parsed_conversation_id = UUID(conversation_id)
     parsed_turn_id = UUID(turn_id)
@@ -332,11 +405,11 @@ def save_turn(
         title = " ".join(question.split())[:100] or "New Chat"
         cursor.execute(
             """
-            INSERT INTO datalyst_conversations (id, title, dataset_name, dataset_fingerprint)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO datalyst_conversations (id, title, dataset_name, dataset_fingerprint, dataset_document_id)
+            VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (id) DO NOTHING
             """,
-            (parsed_conversation_id, title, dataset_name, dataset_fingerprint),
+            (parsed_conversation_id, title, dataset_name, dataset_fingerprint, UUID(dataset_document_id) if dataset_document_id else None),
         )
         cursor.execute(
             """
