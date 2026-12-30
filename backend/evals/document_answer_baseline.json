@@ -1,0 +1,711 @@
+{
+  "timestamp": "2026-12-18T13:13:33.634778+00:00",
+  "evaluation": "current document chat prompt and retrieval path; synthetic documents",
+  "provider_preference": "auto",
+  "cases_total": 29,
+  "cases_answered": 29,
+  "summary": {
+    "answer_evidence_exact_match": 1.0,
+    "source_citation_coverage": 1.0,
+    "page_citation_coverage": 0.0,
+    "quoted_evidence_coverage": 0.041666666666666664,
+    "not_found_path_accuracy": 1.0,
+    "answerable_cases": 24,
+    "unanswerable_cases": 5,
+    "provider_errors": 0,
+    "latency_p50_seconds": 0.9242033999998966,
+    "latency_p95_seconds": 3.6145412999994733
+  },
+  "results": [
+    {
+      "id": "txt-clean-01",
+      "document": "txt-clean-01.txt",
+      "question": "What is the invoice total?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "$245.00"
+      ],
+      "answer_terms_found": [
+        "$245.00"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 1.4020603000008123,
+      "answer": "The invoice total is $245.00 (txt-clean-01.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-clean-02",
+      "document": "txt-clean-02.md",
+      "question": "What two precautions are listed?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Wear gloves",
+        "Keep the area dry"
+      ],
+      "answer_terms_found": [
+        "Wear gloves",
+        "Keep the area dry"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9242033999998966,
+      "answer": "The two precautions listed are:\n- Wear gloves\n- Keep the area dry\n\n(Source: txt-clean-02.md)",
+      "error": null
+    },
+    {
+      "id": "txt-clean-03",
+      "document": "txt-clean-03.txt",
+      "question": "What note qualifies the revenue?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Revenue excludes tax"
+      ],
+      "answer_terms_found": [
+        "Revenue excludes tax"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8305314000008366,
+      "answer": "According to the document, revenue excludes tax (txt-clean-03.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-clean-04",
+      "document": "txt-clean-04.txt",
+      "question": "What is Amina's role?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Analyst"
+      ],
+      "answer_terms_found": [
+        "Analyst"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9748299000002589,
+      "answer": "Amina's role is Analyst (txt-clean-04.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-clean-05",
+      "document": "txt-clean-05.txt",
+      "question": "How long is data retained?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "90 days"
+      ],
+      "answer_terms_found": [
+        "90 days"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8586598000001686,
+      "answer": "Data is retained for 90 days (txt-clean-05.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-lang-es",
+      "document": "txt-lang-es.txt",
+      "question": "Who is responsible?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Lucía"
+      ],
+      "answer_terms_found": [
+        "Lucía"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8356894999997166,
+      "answer": "Lucía es la responsable (txt-lang-es.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-lang-km",
+      "document": "txt-lang-km.txt",
+      "question": "What is the total?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "១២៥"
+      ],
+      "answer_terms_found": [
+        "១២៥"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.772509499998705,
+      "answer": "ចំនួនសរុបគឺ ១២៥ (ឯកសារ: txt-lang-km.txt)",
+      "error": null
+    },
+    {
+      "id": "txt-lang-ja",
+      "document": "txt-lang-ja.txt",
+      "question": "Who is assigned?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "佐藤"
+      ],
+      "answer_terms_found": [
+        "佐藤"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9083499999997002,
+      "answer": "佐藤が担当です。（ファイル名: txt-lang-ja.txt）",
+      "error": null
+    },
+    {
+      "id": "txt-lang-ar",
+      "document": "txt-lang-ar.txt",
+      "question": "What is the status?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "مكتمل"
+      ],
+      "answer_terms_found": [
+        "مكتمل"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9522317999999359,
+      "answer": "الحالة هي: مكتمل (المصدر: txt-lang-ar.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-long-01",
+      "document": "txt-long-01.txt",
+      "question": "What revenue figure is stated?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "730 units"
+      ],
+      "answer_terms_found": [
+        "730 units"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9936118999994505,
+      "answer": "The revenue figure stated is 730 units (txt-long-01.txt).",
+      "error": null
+    },
+    {
+      "id": "txt-long-02",
+      "document": "txt-long-02.md",
+      "question": "What was daily throughput?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "64 packages"
+      ],
+      "answer_terms_found": [
+        "64 packages"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8261967999987974,
+      "answer": "Daily throughput was 64 packages (txt-long-02.md).",
+      "error": null
+    },
+    {
+      "id": "txt-long-03",
+      "document": "txt-long-03.txt",
+      "question": "What reference code is retained?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "ZX-19"
+      ],
+      "answer_terms_found": [
+        "ZX-19"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9739282999998977,
+      "answer": "The reference code retained for audit is ZX-19 (txt-long-03.txt).",
+      "error": null
+    },
+    {
+      "id": "csv-simple",
+      "document": "csv-simple.csv",
+      "question": "How many coffee units?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "7"
+      ],
+      "answer_terms_found": [
+        "7"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8719518000016251,
+      "answer": "There are 7 coffee units.\n\nSource: csv-simple.csv",
+      "error": null
+    },
+    {
+      "id": "csv-quoted",
+      "document": "csv-quoted.csv",
+      "question": "What is Ari's note?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Prefers commas"
+      ],
+      "answer_terms_found": [
+        "Prefers commas"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.744176600001083,
+      "answer": "Ari's note is: \"Prefers commas, not semicolons\" (csv-quoted.csv).",
+      "error": null
+    },
+    {
+      "id": "csv-header-only",
+      "document": "csv-header-only.csv",
+      "question": "Which columns are listed?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Region"
+      ],
+      "answer_terms_found": [
+        "Region"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.7534417000006215,
+      "answer": "The columns listed in the document are Region and Total (csv-header-only.csv).",
+      "error": null
+    },
+    {
+      "id": "csv-nonenglish",
+      "document": "csv-nonenglish.csv",
+      "question": "What quantity is shown?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "٣"
+      ],
+      "answer_terms_found": [
+        "٣"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8090515000003506,
+      "answer": "The quantity shown is ٣ (which corresponds to 3) (csv-nonenglish.csv).",
+      "error": null
+    },
+    {
+      "id": "docx-structure",
+      "document": "docx-structure.docx",
+      "question": "Name a listed check.",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Check the seal"
+      ],
+      "answer_terms_found": [
+        "Check the seal"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": true,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.7134974999989936,
+      "answer": "A listed check is \"Check the seal\" (docx-structure.docx).",
+      "error": null
+    },
+    {
+      "id": "docx-table",
+      "document": "docx-table.docx",
+      "question": "What is latency?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "240 ms"
+      ],
+      "answer_terms_found": [
+        "240 ms"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 2.0633758999993006,
+      "answer": "The provided document excerpts do not define what latency is; they only provide a value of 240 ms (docx-table.docx).",
+      "error": null
+    },
+    {
+      "id": "docx-multilingual",
+      "document": "docx-multilingual.docx",
+      "question": "Who is responsible?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "Zoë"
+      ],
+      "answer_terms_found": [
+        "Zoë"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "latency_seconds": 3.5463472999999794,
+      "answer": "The document states that the responsible person is **Zoë** (see *docx-multilingual.docx*).",
+      "error": null
+    },
+    {
+      "id": "docx-long",
+      "document": "docx-long.docx",
+      "question": "When does the window begin?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "02:30 UTC"
+      ],
+      "answer_terms_found": [
+        "02:30 UTC"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 2.2520027999999,
+      "answer": "The maintenance window begins at 02:30 UTC (docx-long.docx).",
+      "error": null
+    },
+    {
+      "id": "pdf-single-page",
+      "document": "pdf-single-page.pdf",
+      "question": "What action resolved the ticket?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "replacing the valve"
+      ],
+      "answer_terms_found": [
+        "replacing the valve"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": 1,
+      "page_citation_found": false,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "latency_seconds": 3.7776377000009234,
+      "answer": "The ticket was resolved by **replacing the valve**.  \n[Document: pdf‑single-page.pdf]",
+      "error": null
+    },
+    {
+      "id": "pdf-multipage",
+      "document": "pdf-multipage.pdf",
+      "question": "When is the renewal?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "2027-04-01"
+      ],
+      "answer_terms_found": [
+        "2027-04-01"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": 2,
+      "page_citation_found": false,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8632446999999956,
+      "answer": "The renewal date is 2027-04-01 (pdf-multipage.pdf).",
+      "error": null
+    },
+    {
+      "id": "pdf-columns",
+      "document": "pdf-columns.pdf",
+      "question": "What is the Beta quantity?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "27"
+      ],
+      "answer_terms_found": [
+        "27"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": 1,
+      "page_citation_found": false,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 2.1572199000002,
+      "answer": "The Beta quantity is 27 (pdf-columns.pdf).",
+      "error": null
+    },
+    {
+      "id": "pdf-rotated",
+      "document": "pdf-rotated.pdf",
+      "question": "What is the batch?",
+      "expected_not_found": false,
+      "expected_answer_terms": [
+        "R-91"
+      ],
+      "answer_terms_found": [
+        "R-91"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": 1,
+      "page_citation_found": false,
+      "quoted_evidence_found": false,
+      "not_found_path_used": false,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 2.120884500000102,
+      "answer": "The batch is R-91 (pdf-rotated.pdf).",
+      "error": null
+    },
+    {
+      "id": "not-found-payment-method",
+      "document": "not-found-payment-method.txt",
+      "question": "Which payment method was used?",
+      "expected_not_found": true,
+      "expected_answer_terms": [
+        "$245.00"
+      ],
+      "answer_terms_found": [],
+      "answer_evidence_supported": false,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": true,
+      "provider": "groq",
+      "model": "openai/gpt-oss-20b",
+      "latency_seconds": 3.6145412999994733,
+      "answer": "The excerpt provided does not contain any information about the payment method used. (Document: **not-found-payment-method.txt**)",
+      "error": null
+    },
+    {
+      "id": "not-found-gross-profit",
+      "document": "not-found-gross-profit.docx",
+      "question": "What was the gross profit margin?",
+      "expected_not_found": true,
+      "expected_answer_terms": [
+        "240 ms"
+      ],
+      "answer_terms_found": [],
+      "answer_evidence_supported": false,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": true,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9532812999987073,
+      "answer": "The provided document excerpts do not contain information regarding the gross profit margin. (File: not-found-gross-profit.docx)",
+      "error": null
+    },
+    {
+      "id": "not-found-signer",
+      "document": "not-found-signer.pdf",
+      "question": "Who signed the contract?",
+      "expected_not_found": true,
+      "expected_answer_terms": [
+        "2027-04-01"
+      ],
+      "answer_terms_found": [],
+      "answer_evidence_supported": false,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": 2,
+      "page_citation_found": false,
+      "quoted_evidence_found": false,
+      "not_found_path_used": true,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8406110999985685,
+      "answer": "The provided document excerpts do not contain information about who signed the contract (not-found-signer.pdf).",
+      "error": null
+    },
+    {
+      "id": "not-found-email",
+      "document": "not-found-email.csv",
+      "question": "What is the customer's email address?",
+      "expected_not_found": true,
+      "expected_answer_terms": [
+        "7"
+      ],
+      "answer_terms_found": [],
+      "answer_evidence_supported": false,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": true,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.9918226999998296,
+      "answer": "The provided document does not contain the customer's email address. (Source: not-found-email.csv)",
+      "error": null
+    },
+    {
+      "id": "not-found-phone",
+      "document": "not-found-phone.txt",
+      "question": "What is Lucía's phone number?",
+      "expected_not_found": true,
+      "expected_answer_terms": [
+        "Lucía"
+      ],
+      "answer_terms_found": [
+        "Lucía"
+      ],
+      "answer_evidence_supported": true,
+      "source_citation_expected": true,
+      "source_citation_found": true,
+      "expected_page": null,
+      "page_citation_found": null,
+      "quoted_evidence_found": false,
+      "not_found_path_used": true,
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "latency_seconds": 0.8984984000016993,
+      "answer": "The supplied document excerpts do not contain Lucía's phone number. (Source: not-found-phone.txt)",
+      "error": null
+    }
+  ]
+}

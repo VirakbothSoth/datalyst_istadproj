@@ -99,6 +99,34 @@ venv\Scripts\python.exe backend\run_prompts.py --provider groq
 The script prints tool-selection accuracy, answer accuracy, average rounds,
 and error count. It does not cache responses.
 
+Run the model-free document extraction baseline:
+
+```powershell
+venv\Scripts\python.exe backend\evals\run_document_evals.py
+```
+
+The 30 synthetic cases cover text, Markdown, CSV, DOCX, and PDF, including
+multilingual text, tables, long files, rotated and scan-like PDFs, malformed
+files, and limits. Results are recorded in
+`backend\evals\document_baseline.json`. The report measures extraction,
+diagnostics, and whether expected answer evidence survived parsing; it does
+not measure LLM answer quality or citation accuracy.
+
+Run the model-backed document answer and citation evaluation:
+
+```powershell
+venv\Scripts\python.exe backend\evals\run_document_answer_evals.py --provider auto --delay 1
+```
+
+This sends 29 synthetic questions to the configured provider order and records
+answers, provider/model, latency, expected answer evidence, source citations,
+page citations, quoted evidence, and the not-found path in
+`backend\evals\document_answer_v2.json`. Provider calls may use API quota.
+The v1 filename-only run is preserved in
+`backend\evals\document_answer_pre_v2.json`. These phrase and exact-match
+metrics are screening measures; review individual outputs before treating
+them as semantic accuracy.
+
 ## Run prompt examples
 
 Edit the question list in `backend\run_prompts.py`, then run:

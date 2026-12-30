@@ -50,9 +50,11 @@ _SCHEMA = (
         fingerprint TEXT NOT NULL UNIQUE,
         file_data BYTEA NOT NULL,
         extracted_text TEXT NOT NULL,
+        diagnostic JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
     """,
+    "ALTER TABLE datalyst_documents ADD COLUMN IF NOT EXISTS diagnostic JSONB NOT NULL DEFAULT '{}'::jsonb",
     "CREATE INDEX IF NOT EXISTS datalyst_conversations_updated_idx ON datalyst_conversations (updated_at DESC)",
     "CREATE INDEX IF NOT EXISTS datalyst_messages_conversation_idx ON datalyst_messages (conversation_id, id)",
 )
@@ -91,7 +93,7 @@ def list_documents() -> list[dict[str, Any]]:
     def query(cursor):
         cursor.execute(
             """
-            SELECT id, name, mime_type, fingerprint, octet_length(file_data) AS size_bytes, created_at
+            SELECT id, name, mime_type, fingerprint, diagnostic, octet_length(file_data) AS size_bytes, created_at
             FROM datalyst_documents
             ORDER BY created_at DESC
             LIMIT 200
@@ -153,7 +155,7 @@ def get_document_file(document_id: str) -> dict[str, Any] | None:
     return _run(query)
 
 
-def update_document_extracted_text(document_id: str, extracted_text: str) -> None:
+def update_document_extracted_text(document_id: str, extracted_text: str, diagnostic: dict[str, Any]) -> None:
     try:
         parsed_id = UUID(document_id)
     except (ValueError, TypeError, AttributeError):
@@ -161,8 +163,8 @@ def update_document_extracted_text(document_id: str, extracted_text: str) -> Non
 
     def update(cursor):
         cursor.execute(
-            "UPDATE datalyst_documents SET extracted_text = %s WHERE id = %s",
-            (extracted_text, parsed_id),
+            "UPDATE datalyst_documents SET extracted_text = %s, diagnostic = %s WHERE id = %s",
+            (extracted_text, Jsonb(diagnostic), parsed_id),
         )
         if cursor.rowcount == 0:
             raise ChatStoreError("Document not found.")
@@ -170,18 +172,21 @@ def update_document_extracted_text(document_id: str, extracted_text: str) -> Non
     _run(update)
 
 
-def save_document(*, name: str, mime_type: str, fingerprint: str, file_data: bytes, extracted_text: str) -> dict[str, Any]:
+def save_document(*, name: str, mime_type: str, fingerprint: str, file_data: bytes, extracted_text: str, diagnostic: dict[str, Any]) -> dict[str, Any]:
     document_id = uuid4()
 
     def save(cursor):
         cursor.execute(
             """
-            INSERT INTO datalyst_documents (id, name, mime_type, fingerprint, file_data, extracted_text)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            ON CONFLICT (fingerprint) DO UPDATE SET name = EXCLUDED.name
-            RETURNING id, name, mime_type, octet_length(file_data) AS size_bytes, created_at
+            INSERT INTO datalyst_documents (id, name, mime_type, fingerprint, file_data, extracted_text, diagnostic)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (fingerprint) DO UPDATE SET
+                name = EXCLUDED.name,
+                extracted_text = EXCLUDED.extracted_text,
+                diagnostic = EXCLUDED.diagnostic
+            RETURNING id, name, mime_type, diagnostic, octet_length(file_data) AS size_bytes, created_at
             """,
-            (document_id, name, mime_type, fingerprint, file_data, extracted_text),
+            (document_id, name, mime_type, fingerprint, file_data, extracted_text, Jsonb(diagnostic)),
         )
         result = cursor.fetchone()
         result["id"] = str(result["id"])

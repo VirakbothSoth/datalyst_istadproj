@@ -49,6 +49,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [chatLoading, setChatLoading] = useState(false);
   const [error, setError] = useState("");
+  const [documentDiagnostic, setDocumentDiagnostic] = useState(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
@@ -182,12 +183,13 @@ export default function App() {
     if (!file || !token) return;
     setDocumentBusy(true);
     setError("");
+    setDocumentDiagnostic(null);
     try {
       const form = new FormData();
       form.append("file", file);
       const result = await api("/documents", token, { method: "POST", body: form });
       const document = result.document;
-      if (result.diagnostic?.warnings?.length) setError(result.diagnostic.warnings.join(" "));
+      setDocumentDiagnostic({ name: document.name, ...result.diagnostic });
       setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
       if (result.dataset) {
         setDataset(result.dataset);
@@ -209,10 +211,10 @@ export default function App() {
 
   async function reprocessDocument(documentId) {
     setDocumentBusy(true);
+    setDocumentDiagnostic(null);
     try {
       const result = await api(`/documents/${documentId}/reprocess`, token, { method: "POST" });
-      if (result.diagnostic?.warnings?.length) setError(result.diagnostic.warnings.join(" "));
-      else setError("PDF text refreshed successfully.");
+      setDocumentDiagnostic({ name: result.document.name, ...result.diagnostic });
     } catch (err) { setError(err.message); }
     finally { setDocumentBusy(false); }
   }
@@ -639,6 +641,19 @@ export default function App() {
             <button type="button" onClick={() => setError("")} aria-label="Dismiss Error">×</button>
           </div>
         )}
+        {documentDiagnostic && !error && (
+          <div className="toast-diagnostic" role="status">
+            <div>
+              <strong>{documentDiagnostic.name} · {documentDiagnostic.confidence === "high" ? "Text extraction looks good" : "Check this extraction"}</strong>
+              <span>
+                {documentDiagnostic.detected_type?.toUpperCase()} · {documentDiagnostic.page_count == null ? "Page count unavailable" : `${documentDiagnostic.page_count} pages`} · {documentDiagnostic.character_count?.toLocaleString()} characters
+              </span>
+              <span>Extraction method: {documentDiagnostic.extraction_method}</span>
+              {documentDiagnostic.warnings?.map((warning) => <span key={warning}>{warning}</span>)}
+            </div>
+            <button type="button" onClick={() => setDocumentDiagnostic(null)} aria-label="Dismiss extraction details">×</button>
+          </div>
+        )}
       </main>
       {settingsOpen && (
         <div className="settings-overlay" onClick={() => setSettingsOpen(false)}>
@@ -850,6 +865,16 @@ function DocumentsLibrary({
                     {formatFileSize(document.size_bytes)}
                     {document.created_at ? ` · Added ${new Date(document.created_at).toLocaleDateString()}` : ""}
                   </p>
+                  {document.diagnostic?.detected_type && (
+                    <details className="saved-document-diagnostic">
+                      <summary>
+                        {document.diagnostic.confidence === "high" ? "Extraction looks good" : "Check extraction"}
+                        {document.diagnostic.page_count == null ? "" : ` · ${document.diagnostic.page_count} pages`}
+                      </summary>
+                      <span>Type: {document.diagnostic.detected_type.toUpperCase()} · Method: {document.diagnostic.extraction_method}</span>
+                      {document.diagnostic.warnings?.map((warning) => <span key={warning}>{warning}</span>)}
+                    </details>
+                  )}
                 </div>
                 {isCsv ? (
                   <button className="document-reference-button" type="button" onClick={() => onOpen(document)} disabled={openedCsvLoading}>
