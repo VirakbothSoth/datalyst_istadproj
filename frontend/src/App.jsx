@@ -51,6 +51,9 @@ export default function App() {
   const [datasetDocumentId, setDatasetDocumentId] = useState(null);
   const [providers, setProviders] = useState([]);
   const [provider, setProvider] = useState("auto");
+  const [userApiKey, setUserApiKey] = useState("");
+  const [userApiKeyProvider, setUserApiKeyProvider] = useState("gemini");
+  const [apiKeyDraft, setApiKeyDraft] = useState("");
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -371,6 +374,8 @@ export default function App() {
           document_ids: selectedDocumentIds,
           question: prompt,
           provider,
+          user_api_key: userApiKey || null,
+          user_api_key_provider: userApiKey ? userApiKeyProvider : null,
         }),
       });
       if (
@@ -402,6 +407,8 @@ export default function App() {
   async function signOut() {
     try { await api("/logout", token, { method: "POST" }); } catch { /* Local session is still cleared. */ }
     sessionStorage.removeItem("datalyst-token");
+    setUserApiKey("");
+    setApiKeyDraft("");
     setToken(null);
     setDataset(null);
     setDatasetDocumentId(null);
@@ -869,6 +876,34 @@ export default function App() {
                   ))}
                 </select>
                 <p className="muted-note">Gemini is the primary model. Groq is available when configured.</p>
+              </section>
+              <section className="workspace-section">
+                <label className="section-label" htmlFor="personal-key-provider">Use your own API key</label>
+                <select id="personal-key-provider" className="select-input" value={userApiKeyProvider} onChange={(event) => {
+                  setUserApiKeyProvider(event.target.value);
+                  setUserApiKey("");
+                }}>
+                  <option value="gemini">Gemini</option>
+                  <option value="groq">Groq</option>
+                </select>
+                <input
+                  className="select-input personal-api-key-input"
+                  type="password"
+                  autoComplete="off"
+                  aria-label={`${userApiKeyProvider === "gemini" ? "Gemini" : "Groq"} API key`}
+                  placeholder={userApiKey ? "A personal key is active for this session" : "Paste your API key"}
+                  value={apiKeyDraft}
+                  onChange={(event) => setApiKeyDraft(event.target.value)}
+                />
+                <div className="personal-api-key-actions">
+                  <button className="secondary-button" type="button" disabled={!apiKeyDraft.trim()} onClick={() => {
+                    setUserApiKey(apiKeyDraft.trim());
+                    setProvider(userApiKeyProvider);
+                    setApiKeyDraft("");
+                  }}>Use key</button>
+                  {userApiKey && <button className="secondary-button" type="button" onClick={() => setUserApiKey("")}>Remove key</button>}
+                </div>
+                <p className="muted-note">Key stays in memory for this session and is sent only with chat requests. It is not saved to chat history. The model name still comes from app configuration.</p>
               </section>
               <section className="workspace-section privacy-card">
                 <span className="section-label">Privacy</span>

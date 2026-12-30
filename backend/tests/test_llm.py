@@ -82,6 +82,25 @@ def test_gemini_primary_succeeds(monkeypatch):
     assert settings[0]["max_retries"] == 0
 
 
+def test_user_key_overrides_server_key_for_selected_provider(monkeypatch):
+    configure(monkeypatch)
+    gemini = FakeCompletions([make_response(SimpleNamespace(content="personal answer"))])
+    settings = fake_client_factory(
+        monkeypatch,
+        {"personal-gemini-key": SimpleNamespace(chat=SimpleNamespace(completions=gemini))},
+    )
+
+    message = llm.call_llm(
+        [{"role": "user", "content": "Answer"}],
+        preferred_provider="gemini",
+        user_api_key="personal-gemini-key",
+    )
+
+    assert message.content == "personal answer"
+    assert settings[0]["api_key"] == "personal-gemini-key"
+    assert llm.get_last_provider() == "gemini"
+
+
 def test_gemini_primary_429_then_fallback_succeeds(monkeypatch):
     configure(monkeypatch)
     gemini = FakeCompletions(

@@ -113,7 +113,7 @@ def _run_tool(context, name, arguments):
     raise ValueError(f"Unknown tool: {name}")
 
 
-def run_agent(question, df, history=None, preferred_provider=None):
+def run_agent(question, df, history=None, preferred_provider=None, user_api_key=None):
     """Run the tool-calling loop and return its final result."""
     context = DataContext(df)
     schema_summary = build_schema_summary(df)
@@ -130,14 +130,12 @@ def run_agent(question, df, history=None, preferred_provider=None):
     chart_paths = []
 
     for round_number in range(1, config.MAX_AGENT_ITERATIONS + 1):
-        if preferred_provider is None:
-            response_message = call_llm(messages, tools=TOOL_SCHEMAS)
-        else:
-            response_message = call_llm(
-                messages,
-                tools=TOOL_SCHEMAS,
-                preferred_provider=preferred_provider,
-            )
+        llm_options = {"tools": TOOL_SCHEMAS}
+        if preferred_provider is not None:
+            llm_options["preferred_provider"] = preferred_provider
+        if user_api_key:
+            llm_options["user_api_key"] = user_api_key
+        response_message = call_llm(messages, **llm_options)
         tool_calls = response_message.tool_calls or []
 
         if not tool_calls:

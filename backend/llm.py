@@ -55,11 +55,17 @@ def _configured_entries():
     return entries
 
 
-def get_configured_attempts(preferred_provider=None):
+def get_configured_attempts(preferred_provider=None, user_api_key=None):
     """Return attempts with credentials and models, preserving configured order."""
     entries = _configured_entries()
     if preferred_provider in {"gemini", "groq"}:
         entries.sort(key=lambda item: item[0] != preferred_provider)
+    if user_api_key:
+        entries = [
+            (provider, label, user_api_key, model, base_url)
+            for provider, label, _api_key, model, base_url in entries
+            if provider == preferred_provider
+        ]
 
     attempts = []
     for provider, label, api_key, model, base_url in entries:
@@ -91,14 +97,14 @@ def _new_client(attempt):
     )
 
 
-def _error_details(attempt, error):
+def _error_details(attempt, error, user_api_key=None):
     status_code = getattr(error, "status_code", None)
     response = getattr(error, "response", None)
     body = getattr(response, "text", None)
     if not body:
         body = str(error)
     body = str(body)
-    for api_key in (config.GEMINI_API_KEY, config.GROQ_API_KEY):
+    for api_key in (user_api_key, config.GEMINI_API_KEY, config.GROQ_API_KEY):
         if api_key:
             body = body.replace(api_key, "[REDACTED]")
     body = body[:300]
@@ -147,13 +153,13 @@ def _call_model(client, attempt, messages, tools):
     return response.choices[0].message
 
 
-def call_llm(messages, tools=None, preferred_provider=None):
+def call_llm(messages, tools=None, preferred_provider=None, user_api_key=None):
     """Try configured providers in order, retrying transient failures once."""
     global _last_provider, _last_model
 
     _last_provider = None
     _last_model = None
-    attempts = get_configured_attempts(preferred_provider)
+    attempts = get_configured_attempts(preferred_provider, user_api_key)
     if not attempts:
         raise LLMProviderError(
             "No configured LLM attempts: check PROVIDER_ORDER, API keys, "
@@ -165,7 +171,7 @@ def call_llm(messages, tools=None, preferred_provider=None):
         try:
             client = _new_client(attempt)
         except Exception as error:
-            details = _error_details(attempt, error)
+            details = _error_details(attempt, error, user_api_key)
             failures.append(details)
             logger.error("LLM client setup failed: %s", details)
             continue
@@ -176,7 +182,7 @@ def call_llm(messages, tools=None, preferred_provider=None):
                 _last_model = attempt.model
                 return message
             except Exception as error:
-                details = _error_details(attempt, error)
+                details = _error_details(attempt, error, user_api_key)
                 failures.append(details)
                 logger.error("LLM attempt failed: %s", details)
                 if _is_retryable(error) and request_number == 0:

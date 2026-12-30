@@ -872,6 +872,18 @@ summary:focus-visible {
   border-color: var(--accent);
 }
 
+.personal-api-key-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.personal-api-key-actions .secondary-button {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.8125rem;
+}
+
 .muted-note {
   margin: 0.5rem 0 0;
   color: var(--muted);

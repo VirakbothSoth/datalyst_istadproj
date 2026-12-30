@@ -133,6 +133,8 @@ class ChatRequest(BaseModel):
     document_ids: list[str] = Field(default_factory=list, max_length=8)
     history: list[dict] = Field(default_factory=list)
     provider: str = "auto"
+    user_api_key: str | None = Field(default=None, max_length=512)
+    user_api_key_provider: str | None = None
 
 
 class ContextPreviewRequest(BaseModel):
@@ -396,13 +398,13 @@ def logout(_token: str = Depends(require_session)):
 @app.get("/api/providers")
 def providers(_token: str = Depends(require_session)):
     choices = []
-    if config.GEMINI_API_KEY and (config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL):
+    if config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL:
         choices.append({
             "id": "gemini",
             "name": "Gemini",
             "model": config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL,
         })
-    if config.GROQ_API_KEY and config.GROQ_MODEL:
+    if config.GROQ_MODEL:
         choices.append({"id": "groq", "name": "Groq", "model": config.GROQ_MODEL})
     return {"providers": choices}
 
@@ -676,7 +678,13 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
         ]
     history = _limit_history(history)
 
-    provider = request.provider if request.provider in {"gemini", "groq"} else None
+    user_api_key = (request.user_api_key or "").strip() or None
+    user_key_provider = request.user_api_key_provider if request.user_api_key_provider in {"gemini", "groq"} else None
+    if user_api_key and not user_key_provider:
+        raise HTTPException(status_code=400, detail="Choose Gemini or Groq for your API key.")
+    provider = user_key_provider if user_api_key and user_key_provider else (
+        request.provider if request.provider in {"gemini", "groq"} else None
+    )
     calls = []
     csv_document = None
     if document_ids:
@@ -720,7 +728,7 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
             },
         ]
         try:
-            response = call_llm(messages, preferred_provider=provider)
+            response = call_llm(messages, preferred_provider=provider, user_api_key=user_api_key)
         except LLMProviderError as error:
             logger.error("LLM request failed: %s", error)
             raise HTTPException(
@@ -733,7 +741,10 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
         rounds_used = 1
     else:
         try:
-            result = run_agent(request.question, analysis_frame, history=history, preferred_provider=provider)
+            agent_options = {"history": history, "preferred_provider": provider}
+            if user_api_key:
+                agent_options["user_api_key"] = user_api_key
+            result = run_agent(request.question, analysis_frame, **agent_options)
         except LLMProviderError as error:
             logger.error("LLM request failed: %s", error)
             raise HTTPException(
