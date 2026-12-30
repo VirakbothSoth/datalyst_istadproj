@@ -868,7 +868,7 @@ export default function App() {
                     <option key={item.id} value={item.id}>{item.name}{item.model ? ` · ${item.model}` : ""}</option>
                   ))}
                 </select>
-                <p className="muted-note">Alpha, Beta, and Gamma use server-configured key slots.</p>
+                <p className="muted-note">Gemini is the primary model. Groq is available when configured.</p>
               </section>
               <section className="workspace-section privacy-card">
                 <span className="section-label">Privacy</span>

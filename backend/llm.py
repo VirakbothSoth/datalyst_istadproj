@@ -1,4 +1,4 @@
-import json
+﻿import json
 import logging
 import time
 from dataclasses import dataclass
@@ -23,7 +23,6 @@ class ProviderAttempt:
     model: str
     api_key: str
     base_url: str
-    key_id: str | None = None
 
 
 _last_provider = None
@@ -36,62 +35,34 @@ def _configured_entries():
         entry = raw_entry.strip().lower()
         if not entry:
             continue
-        if entry == "groq":
+        if entry == "gemini:primary":
+            entries.append(
+                ("gemini", "primary", config.GEMINI_API_KEY,
+                 config.GEMINI_MODEL, config.GEMINI_BASE_URL)
+            )
+        elif entry == "gemini:fallback":
+            entries.append(
+                ("gemini", "fallback", config.GEMINI_API_KEY,
+                 config.GEMINI_FALLBACK_MODEL, config.GEMINI_BASE_URL)
+            )
+        elif entry == "groq":
             entries.append(
                 ("groq", "groq", config.GROQ_API_KEY,
-                 config.GROQ_MODEL, config.GROQ_BASE_URL, None)
+                 config.GROQ_MODEL, config.GROQ_BASE_URL)
             )
-            continue
-
-        slot_id, _, fallback_entry = entry.partition(":")
-        if slot_id not in {"alpha", "beta", "gamma"}:
-            logger.warning("Skipping unknown provider order entry")
-            continue
-        slot = next(item for item in config.API_KEY_SLOTS if item["id"] == slot_id)
-        if fallback_entry:
-            if fallback_entry != "fallback":
-                logger.warning("Skipping unknown provider order entry")
-                continue
-            model = slot["fallback_model"]
-            label = f'{slot["name"]} fallback'
         else:
-            model = slot["model"]
-            label = slot["name"]
-        entries.append((
-            "gemini",
-            label,
-            slot["api_key"],
-            model,
-            slot["base_url"],
-            slot["id"],
-        ))
+            logger.warning("Skipping unknown provider order entry")
     return entries
 
 
 def get_configured_attempts(preferred_provider=None):
     """Return attempts with credentials and models, preserving configured order."""
     entries = _configured_entries()
-    if preferred_provider == "groq":
+    if preferred_provider in {"gemini", "groq"}:
         entries.sort(key=lambda item: item[0] != preferred_provider)
-    elif preferred_provider in {"alpha", "beta", "gamma"}:
-        entries = [item for item in entries if item[5] == preferred_provider]
-        if not entries:
-            slot = next(
-                (item for item in config.API_KEY_SLOTS if item["id"] == preferred_provider),
-                None,
-            )
-            if slot is not None:
-                entries = [(
-                    "gemini",
-                    slot["name"],
-                    slot["api_key"],
-                    slot["model"],
-                    slot["base_url"],
-                    slot["id"],
-                )]
 
     attempts = []
-    for provider, label, api_key, model, base_url, key_id in entries:
+    for provider, label, api_key, model, base_url in entries:
         if not api_key or not model:
             missing = []
             if not api_key:
@@ -106,7 +77,7 @@ def get_configured_attempts(preferred_provider=None):
             )
             continue
         attempts.append(
-            ProviderAttempt(provider, model, api_key, base_url, key_id)
+            ProviderAttempt(provider, model, api_key, base_url)
         )
     return attempts
 
@@ -127,10 +98,7 @@ def _error_details(attempt, error):
     if not body:
         body = str(error)
     body = str(body)
-    for api_key in (
-        *(slot["api_key"] for slot in config.API_KEY_SLOTS),
-        config.GROQ_API_KEY,
-    ):
+    for api_key in (config.GEMINI_API_KEY, config.GROQ_API_KEY):
         if api_key:
             body = body.replace(api_key, "[REDACTED]")
     body = body[:300]

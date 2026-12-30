@@ -18,18 +18,14 @@ work. Never log or display key values.
 
 | Name | Required | Purpose |
 |---|---|---|
-| `ALPHA_API_KEY` | For Alpha | Alpha's Gemini API key |
-| `ALPHA_MODEL` | For Alpha | Primary Gemini chat model |
-| `ALPHA_FALLBACK_MODEL` | Recommended | Alpha's fallback Gemini chat model |
-| `ALPHA_BASE_URL` | No | Defaults to `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| `BETA_API_KEY` / `BETA_MODEL` | Optional | Beta's separate Gemini key and primary model |
-| `BETA_FALLBACK_MODEL` / `BETA_BASE_URL` | No | Optional Beta fallback model and API base URL |
-| `GAMMA_API_KEY` / `GAMMA_MODEL` | Optional | Gamma's separate Gemini key and primary model |
-| `GAMMA_FALLBACK_MODEL` / `GAMMA_BASE_URL` | No | Optional Gamma fallback model and API base URL |
+| `GEMINI_API_KEY` | Required for Gemini | Gemini API key |
+| `GEMINI_MODEL` | Required for Gemini | Primary Gemini chat model |
+| `GEMINI_FALLBACK_MODEL` | Recommended | Fallback Gemini chat model |
+| `GEMINI_BASE_URL` | No | Defaults to `https://generativelanguage.googleapis.com/v1beta/openai/` |
 | `GROQ_API_KEY` | Optional | Enables Groq attempts |
 | `GROQ_MODEL` | Optional | Groq chat model |
 | `GROQ_BASE_URL` | No | Defaults to `https://api.groq.com/openai/v1` |
-| `PROVIDER_ORDER` | No | Defaults to `alpha,alpha:fallback,beta,beta:fallback,gamma,gamma:fallback,groq` |
+| `PROVIDER_ORDER` | No | Defaults to `gemini:primary,gemini:fallback,groq` |
 | `DATABASE_URL` | Required after persistence phase | Neon Postgres pooled SSL connection string (hostname ends in `-pooler`); reconnect and retry on first use after idle |
 | `APP_PASSWORD` | Required for public/demo gate | Shared password; not a user account |
 | `EMBEDDING_MODEL` | Optional, unused with initial full-text retrieval | Reserved for a future vector-search option |
@@ -44,8 +40,8 @@ Copy the tracked template, then edit your private local copy:
 Copy-Item .env.example .env
 ```
 
-Set distinct Alpha, Beta, and Gamma Gemini keys and the model names for each
-configured slot. Groq remains optional; if used, set both its key and model.
+Set one Gemini key and its primary/fallback model names. Groq remains optional;
+if used, set both its key and model.
 After creating a Neon database, set `DATABASE_URL` to Neon's pooled
 connection string (the hostname ends in `-pooler`). Set a long, non-reused
 `APP_PASSWORD` for local tests of the password gate. Leave `EMBEDDING_MODEL`
@@ -56,22 +52,14 @@ empty while using PostgreSQL full-text search.
 The tracked template is `.streamlit/secrets.toml.example`:
 
 ```toml
-ALPHA_API_KEY = ""
-ALPHA_MODEL = ""
-ALPHA_FALLBACK_MODEL = ""
-ALPHA_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-BETA_API_KEY = ""
-BETA_MODEL = ""
-BETA_FALLBACK_MODEL = ""
-BETA_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-GAMMA_API_KEY = ""
-GAMMA_MODEL = ""
-GAMMA_FALLBACK_MODEL = ""
-GAMMA_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+GEMINI_API_KEY = ""
+GEMINI_MODEL = ""
+GEMINI_FALLBACK_MODEL = ""
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 GROQ_API_KEY = ""
 GROQ_MODEL = "openai/gpt-oss-20b"
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-PROVIDER_ORDER = "alpha,alpha:fallback,beta,beta:fallback,gamma,gamma:fallback,groq"
+PROVIDER_ORDER = "gemini:primary,gemini:fallback,groq"
 DATABASE_URL = ""
 APP_PASSWORD = ""
 EMBEDDING_MODEL = ""

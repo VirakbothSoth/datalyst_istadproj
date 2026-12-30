@@ -125,12 +125,10 @@ df = load_dataframe()
 with st.sidebar:
     st.divider()
     st.subheader("Response model")
-    st.caption("Choose one of the configured API key slots.")
-    model_choices = {
-        f'{slot["name"]} ({slot["model"] or slot["fallback_model"] or "model not configured"})': slot["id"]
-        for slot in config.API_KEY_SLOTS
-        if slot["api_key"]
-    }
+    st.caption("Choose which provider to try first.")
+    model_choices = {}
+    if config.GEMINI_API_KEY:
+        model_choices[f"Gemini ({config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL or 'model not configured'})"] = "gemini"
     if config.GROQ_API_KEY:
         model_choices[f"Groq ({config.GROQ_MODEL or 'model not configured'})"] = "groq"
     if model_choices:

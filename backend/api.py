@@ -396,16 +396,14 @@ def logout(_token: str = Depends(require_session)):
 @app.get("/api/providers")
 def providers(_token: str = Depends(require_session)):
     choices = []
-    for slot in config.API_KEY_SLOTS:
-        if slot["api_key"]:
-            model = slot["model"] or slot["fallback_model"]
-            if not model:
-                continue
-            choices.append({
-                "id": slot["id"],
-                "name": slot["name"],
-                "model": model,
-            })
+    if config.GEMINI_API_KEY and (config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL):
+        choices.append({
+            "id": "gemini",
+            "name": "Gemini",
+            "model": config.GEMINI_MODEL or config.GEMINI_FALLBACK_MODEL,
+        })
+    if config.GROQ_API_KEY and config.GROQ_MODEL:
+        choices.append({"id": "groq", "name": "Groq", "model": config.GROQ_MODEL})
     return {"providers": choices}
 
 
@@ -678,7 +676,7 @@ def chat(request: ChatRequest, _token: str = Depends(require_session)):
         ]
     history = _limit_history(history)
 
-    provider = request.provider if request.provider in {"groq", "alpha", "beta", "gamma"} else None
+    provider = request.provider if request.provider in {"gemini", "groq"} else None
     calls = []
     csv_document = None
     if document_ids:

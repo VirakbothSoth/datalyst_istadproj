@@ -1,4 +1,4 @@
-from types import SimpleNamespace
+﻿from types import SimpleNamespace
 
 import pytest
 
@@ -30,61 +30,20 @@ def make_response(message):
 
 
 def configure(monkeypatch, groq_key="groq-key"):
-    monkeypatch.setattr(
-        llm.config,
-        "API_KEY_SLOTS",
-        [{
-            "id": "alpha",
-            "name": "Alpha",
-            "api_key": "gemini-key",
-            "model": "gemini-primary",
-            "fallback_model": "gemini-fallback",
-            "base_url": "gemini-url",
-        }],
-    )
+    monkeypatch.setattr(llm.config, "GEMINI_API_KEY", "gemini-key")
+    monkeypatch.setattr(llm.config, "GEMINI_BASE_URL", "gemini-url")
+    monkeypatch.setattr(llm.config, "GEMINI_MODEL", "gemini-primary")
+    monkeypatch.setattr(llm.config, "GEMINI_FALLBACK_MODEL", "gemini-fallback")
     monkeypatch.setattr(llm.config, "GROQ_API_KEY", groq_key)
     monkeypatch.setattr(llm.config, "GROQ_MODEL", "groq-model")
     monkeypatch.setattr(llm.config, "GROQ_BASE_URL", "groq-url")
     monkeypatch.setattr(
         llm.config,
         "PROVIDER_ORDER",
-        "alpha,alpha:fallback,groq",
+        "gemini:primary,gemini:fallback,groq",
     )
     monkeypatch.setattr(llm.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(llm, "APIStatusError", StatusError)
-
-
-def test_selected_key_slot_uses_only_its_own_api_key(monkeypatch):
-    configure(monkeypatch)
-    monkeypatch.setattr(
-        llm.config,
-        "API_KEY_SLOTS",
-        [
-            {
-                "id": "alpha",
-                "name": "Alpha",
-                "api_key": "alpha-key",
-                "model": "alpha-model",
-                "fallback_model": None,
-                "base_url": "alpha-url",
-            },
-            {
-                "id": "beta",
-                "name": "Beta",
-                "api_key": "beta-key",
-                "model": "beta-model",
-                "fallback_model": None,
-                "base_url": "beta-url",
-            },
-        ],
-    )
-
-    attempts = llm.get_configured_attempts(preferred_provider="beta")
-
-    assert len(attempts) == 1
-    assert attempts[0].key_id == "beta"
-    assert attempts[0].api_key == "beta-key"
-    assert attempts[0].provider == "gemini"
 
 
 def fake_client_factory(monkeypatch, by_key):

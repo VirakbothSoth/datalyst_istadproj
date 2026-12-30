@@ -25,12 +25,8 @@ Copy-Item backend\.env.example backend\.env
 
 Edit `backend\.env` and add:
 
-- `ALPHA_API_KEY`, `ALPHA_MODEL`, and optionally `ALPHA_FALLBACK_MODEL`
-- `BETA_API_KEY` and `BETA_MODEL`, plus optional Gamma equivalents
+- `GEMINI_API_KEY`, `GEMINI_MODEL`, and optionally `GEMINI_FALLBACK_MODEL`
 - Optionally, `GROQ_API_KEY` and `GROQ_MODEL` to enable Groq
-- Configure distinct `ALPHA_API_KEY`, `BETA_API_KEY`, and `GAMMA_API_KEY`
-  values for the three Gemini key slots. Each slot has its own model and can
-  optionally set a fallback model; credentials remain backend-only.
 - A non-empty `APP_PASSWORD` to unlock the app
 
 The model names and base URLs should be current provider values. See
