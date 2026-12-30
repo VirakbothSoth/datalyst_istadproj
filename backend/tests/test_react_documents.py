@@ -105,6 +105,14 @@ def test_level_count_context_counts_heading_labels_not_prose_mentions():
     assert "L08" not in context.splitlines()[0]
 
 
+def test_document_context_matches_unspaced_japanese_query_to_source():
+    context = _document_context(
+        [{"name": "notes.txt", "extracted_text": "担当者の記録\n\n責任者：佐藤\n\n日付：1月12日"}],
+        "責任者は誰ですか？",
+    )
+    assert "責任者：佐藤" in context
+
+
 def test_ensure_sample_document_deduplicates_existing_samples(monkeypatch):
     import chat_store
 

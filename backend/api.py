@@ -131,12 +131,25 @@ def dataset_preview(dataset_id: str):
 
 
 def _document_context(documents: list[dict], question: str) -> str:
-    stop_words = {"about", "after", "again", "before", "being", "could", "does", "from", "have", "into", "more", "than", "that", "their", "there", "these", "this", "what", "when", "where", "which", "with", "would", "your", "will", "study", "learn", "level", "course"}
-    normalized_question = question.lower()
-    terms = {
-        term for term in re.findall(r"[a-z0-9]{3,}", question.lower())
-        if term not in stop_words
+    stop_words = {
+        "about", "after", "again", "also", "been", "before", "being", "between",
+        "both", "could", "does", "doing", "each", "from", "have", "having", "into",
+        "just", "more", "most", "much", "please", "same", "such", "than", "that",
+        "their", "there", "these", "they", "this", "those", "through", "under",
+        "very", "what", "when", "where", "which", "while", "with", "would", "your",
+        "tell", "show", "give", "find", "explain", "study", "learn", "level", "course",
+        "document", "documents", "file", "files", "say", "says", "are", "is", "any",
     }
+    normalized_question = question.casefold()
+    def token_set(value: str) -> set[str]:
+        tokens = set(re.findall(r"[\w]{2,}", value.casefold(), flags=re.UNICODE))
+        # Japanese and Chinese text often has no spaces, so add character
+        # bigrams to allow short query phrases to overlap longer source lines.
+        for run in re.findall(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+", value):
+            tokens.update(run[index:index + 2] for index in range(len(run) - 1))
+        return tokens
+
+    terms = {term for term in token_set(normalized_question) if term not in stop_words}
     level = re.search(r"\b(?:l|level\s*)(\d{1,2})\b", normalized_question)
     asks_level_count = bool(
         re.search(r"\bhow many\b.*\b(levels?|stages?)\b|\bcount\b.*\b(levels?|stages?)\b", normalized_question)
@@ -229,16 +242,20 @@ def _document_context(documents: list[dict], question: str) -> str:
                 # following it are available together during retrieval.
                 chunks.extend(paragraph[start:start + 1600] for start in range(0, len(paragraph), 800))
 
-        ranked = sorted(
-            enumerate(chunks),
-            key=lambda item: sum(item[1].lower().count(term) for term in terms),
-            reverse=True,
-        )
-        matched_indexes = [
-            index for index, chunk in ranked
-            if any(term in chunk.lower() for term in terms)
-            or (level and re.search(rf"\bL0?{int(level.group(1))}\s*:", chunk, re.IGNORECASE))
-        ]
+        ranked = []
+        for index, chunk in enumerate(chunks):
+            chunk_tokens = token_set(chunk)
+            matched_terms = terms & chunk_tokens
+            score = len(matched_terms)
+            # Slightly favor exact multiword phrases while keeping token
+            # matching useful for paraphrased questions.
+            if normalized_question.strip() and normalized_question.strip() in chunk.casefold():
+                score += 4
+            if level and re.search(rf"\bL0?{int(level.group(1))}\s*:", chunk, re.IGNORECASE):
+                score += 5
+            ranked.append((score, index, chunk))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        matched_indexes = [index for score, index, _chunk in ranked if score > 0]
         if matched_indexes:
             # Include adjacent windows: a short course code can match its
             # heading while the actual topic list falls in the next window.
@@ -249,8 +266,14 @@ def _document_context(documents: list[dict], question: str) -> str:
                 if 0 <= neighbor < len(chunks)
             }
             chosen = [chunks[index] for index in sorted(selected_indexes)]
-        else:
+        elif not terms or re.search(r"\b(?:summari[sz]e|summary|overview|describe)\b", normalized_question):
+            # Generic prompts such as "summarize this" have no useful lexical
+            # anchors, so provide a small opening sample of the selected file.
             chosen = chunks[:2]
+        else:
+            # Do not send unrelated opening paragraphs for a specific query.
+            # An empty context makes the grounded prompt take its not-found path.
+            chosen = []
         for chunk in chosen:
             excerpt = f"[Document: {document['name']}]\n{chunk}"
             remaining = 18000 - used_characters
@@ -413,7 +436,16 @@ def context_preview(request: ContextPreviewRequest, _token: str = Depends(requir
     except ChatStoreError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     context = _document_context(selected, request.question)
-    return {"context": context, "documents": [item["name"] for item in selected]}
+    sources = []
+    for document in selected:
+        marker = f"[Document: {document['name']}"
+        excerpts = context.count(marker)
+        sources.append({
+            "name": document["name"],
+            "matched": excerpts > 0,
+            "excerpt_count": excerpts,
+        })
+    return {"context": context, "documents": [item["name"] for item in selected], "sources": sources}
 
 
 @app.post("/api/documents/{document_id}/open")
