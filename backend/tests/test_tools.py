@@ -128,6 +128,33 @@ def test_query_data_applies_simple_filters():
     assert result["rows"][0]["quantity"] == 81
 
 
+def test_query_data_sorts_groups_by_value_before_truncating():
+    df = pd.DataFrame({"group": [f"g{i:02}" for i in range(22)], "value": list(range(22))})
+    df.loc[len(df)] = ["g00", 100]
+
+    result = query_data(DataContext(df), "value", "sum", group_by="group", sort_by_value="desc")
+
+    assert result["rows"][0] == {"group": "g00", "value": 100}
+    assert result["row_count"] == 20
+    assert result["truncated"] is True
+
+
+@pytest.mark.parametrize("operation", ["sum", "mean"])
+def test_query_data_rejects_sum_and_mean_on_text(operation):
+    result = query_data(DataContext(pd.DataFrame({"label": ["a", "b"]})), "label", operation)
+
+    assert "numeric" in result["error"].lower()
+
+
+def test_contains_treats_parentheses_as_literal_text():
+    result = query_data(
+        DataContext(pd.DataFrame({"label": ["item (one)", "item two"]})),
+        "label", "count", filters=[{"column": "label", "comparator": "contains", "value": "("}],
+    )
+
+    assert result["rows"][0]["label"] == 1
+
+
 def test_query_data_model_rejects_extra_arguments():
     with pytest.raises(ValidationError, match="extra"):
         QueryDataArgs.model_validate(
@@ -137,6 +164,18 @@ def test_query_data_model_rejects_extra_arguments():
                 "unknown": True,
             }
         )
+
+
+def test_tool_argument_models_accept_new_sort_and_aggregation_arguments():
+    query = QueryDataArgs.model_validate({
+        "column": "value", "operation": "sum", "sort_by_value": "desc",
+    })
+    chart = PlotChartArgs.model_validate({
+        "x": "group", "y": "value", "kind": "bar", "aggregation": "sum",
+    })
+
+    assert query.sort_by_value == "desc"
+    assert chart.aggregation == "sum"
 
 
 def test_plot_chart_saves_png(monkeypatch, tmp_path):
@@ -153,6 +192,51 @@ def test_plot_chart_saves_png(monkeypatch, tmp_path):
     path = Path(result["file_path"])
     assert path.exists()
     assert path.suffix == ".png"
+
+
+def test_plot_chart_accepts_datetime_x_and_sorts_line_data(monkeypatch, tmp_path):
+    monkeypatch.setattr(tools, "OUTPUT_DIR", tmp_path)
+    context = DataContext(pd.DataFrame({"when": pd.to_datetime(["2025-02-02", "2025-02-01"]), "value": [2, 1]}))
+
+    result = plot_chart(context, x="when", y="value", kind="line")
+
+    assert Path(result["file_path"]).exists()
+
+
+def test_plot_chart_bar_uses_requested_aggregation_and_titles_it(monkeypatch, tmp_path):
+    captured = {}
+
+    class Axis:
+        def bar(self, labels, values):
+            captured["values"] = list(values)
+
+        def set_xlabel(self, _value):
+            pass
+
+        def set_ylabel(self, _value):
+            pass
+
+        def set_title(self, value):
+            captured["title"] = value
+
+    class Figure:
+        def tight_layout(self):
+            pass
+
+        def savefig(self, _path, bbox_inches=None):
+            pass
+
+    monkeypatch.setattr(tools, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(tools.plt, "subplots", lambda: (Figure(), Axis()))
+    monkeypatch.setattr(tools.plt, "close", lambda _figure: None)
+
+    plot_chart(
+        DataContext(pd.DataFrame({"group": ["a", "a", "b"], "value": [2, 3, 8]})),
+        x="group", y="value", kind="bar", aggregation="sum",
+    )
+
+    assert captured["values"] == [5, 8]
+    assert captured["title"] == "Bar chart (sum)"
 
 
 def test_plot_chart_missing_column_returns_error():
@@ -252,6 +336,26 @@ def test_get_rows_last_row_without_sort():
 
     assert result["rows"][0]["date"].startswith("2025-02-19")
     assert result["rows"][0]["region"] == "South"
+
+
+def test_get_rows_ascending_without_sort_returns_first_rows():
+    context = DataContext(load_sample_data())
+
+    result = get_rows(context, order="asc", limit=1)
+
+    assert result["rows"][0]["date"].startswith("2025-01-01")
+
+
+def test_load_csv_does_not_parse_numeric_columns_with_date_time_names(tmp_path):
+    path = tmp_path / "values.csv"
+    path.write_text("date,lifetime_value,overtime_hours,candidate_score\n2025-01-01,100,8,42\n2025-01-02,150,9,87\n")
+
+    frame = load_csv(path)
+
+    assert pd.api.types.is_datetime64_any_dtype(frame["date"])
+    assert pd.api.types.is_numeric_dtype(frame["lifetime_value"])
+    assert pd.api.types.is_numeric_dtype(frame["overtime_hours"])
+    assert pd.api.types.is_numeric_dtype(frame["candidate_score"])
 
 
 def test_get_rows_invalid_column_lists_valid_columns():

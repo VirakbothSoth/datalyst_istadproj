@@ -80,18 +80,24 @@ def _apply_filter(df, condition):
     if condition.comparator == "lte":
         return series.le(value)
     if condition.comparator == "contains":
-        return series.astype(str).str.contains(str(value), na=False)
+        return series.astype(str).str.contains(str(value), na=False, regex=False)
 
     return pd.Series(False, index=df.index)
 
 
 def load_csv(path):
-    """Read a CSV and parse columns whose names contain date or time."""
+    """Read a CSV and parse text columns that mostly contain dates."""
     df = pd.read_csv(path)
     for column in df.columns:
-        name = column.lower()
-        if "date" in name or "time" in name:
-            df[column] = pd.to_datetime(df[column], errors="coerce")
+        if pd.api.types.is_numeric_dtype(df[column]):
+            continue
+        values = df[column].dropna()
+        if values.empty:
+            continue
+        parsed = pd.to_datetime(values, errors="coerce", format="mixed")
+        if parsed.notna().mean() >= 0.8:
+            converted = pd.to_datetime(df[column], errors="coerce", format="mixed")
+            df[column] = converted
     return df
 
 
@@ -128,6 +134,7 @@ def query_data(
     operation,
     filters=None,
     group_by=None,
+    sort_by_value=None,
 ):
     """Apply simple filters and aggregate a column."""
     try:
@@ -137,6 +144,7 @@ def query_data(
                 "operation": operation,
                 "filters": filters,
                 "group_by": group_by,
+                "sort_by_value": sort_by_value,
             }
         )
     except ValidationError as error:
@@ -147,6 +155,9 @@ def query_data(
         return _column_error(df, args.column)
     if args.group_by is not None and args.group_by not in df.columns:
         return _column_error(df, args.group_by)
+
+    if args.operation in {"sum", "mean"} and not pd.api.types.is_numeric_dtype(df[args.column]):
+        return {"error": f"Operation '{args.operation}' requires a numeric column; '{args.column}' is not numeric."}
 
     filtered = df
     if args.filters:
@@ -170,6 +181,14 @@ def query_data(
             for group, value in result.items()
         ]
         total_rows = len(result)
+        if args.sort_by_value is not None:
+            present = [row for row in rows if row[args.column] is not None]
+            missing = [row for row in rows if row[args.column] is None]
+            present.sort(
+                key=lambda row: row[args.column],
+                reverse=args.sort_by_value == "desc",
+            )
+            rows = present + missing
 
     rows = rows[:MAX_RESULT_ROWS]
     return {
@@ -216,7 +235,7 @@ def get_rows(
             filtered = filtered[_apply_filter(filtered, condition)]
 
     if args.sort_by is None:
-        selected = filtered.tail(args.limit)
+        selected = filtered.head(args.limit) if args.order == "asc" else filtered.tail(args.limit)
     else:
         selected = filtered.sort_values(
             args.sort_by,
@@ -234,11 +253,11 @@ def get_rows(
     return {"rows": rows, "row_count": len(rows)}
 
 
-def plot_chart(context, x, y=None, kind="bar"):
+def plot_chart(context, x, y=None, kind="bar", aggregation="mean"):
     """Create a chart and return its saved PNG path."""
     try:
         args = PlotChartArgs.model_validate(
-            {"x": x, "y": y, "kind": kind}
+            {"x": x, "y": y, "kind": kind, "aggregation": aggregation}
         )
     except ValidationError as error:
         return {"error": f"Invalid arguments: {error}"}
@@ -252,6 +271,7 @@ def plot_chart(context, x, y=None, kind="bar"):
         return {"error": "A y column is required for this chart kind."}
 
     x_numeric = pd.api.types.is_numeric_dtype(df[args.x])
+    x_datetime = pd.api.types.is_datetime64_any_dtype(df[args.x])
     y_numeric = (
         args.y is not None
         and pd.api.types.is_numeric_dtype(df[args.y])
@@ -261,7 +281,9 @@ def plot_chart(context, x, y=None, kind="bar"):
         return {
             "error": "Bar charts require a numeric y column."
         }
-    if args.kind in {"line", "scatter"} and not (x_numeric and y_numeric):
+    if args.kind == "line" and not ((x_numeric or x_datetime) and y_numeric):
+        return {"error": "Line charts require a numeric or datetime x column and a numeric y column."}
+    if args.kind == "scatter" and not (x_numeric and y_numeric):
         return {
             "error": (
                 "Line and scatter charts require numeric x and y columns."
@@ -275,10 +297,11 @@ def plot_chart(context, x, y=None, kind="bar"):
     figure, axis = plt.subplots()
     try:
         if args.kind == "bar":
-            grouped = df.groupby(args.x)[args.y].mean()
+            grouped = getattr(df.groupby(args.x)[args.y], args.aggregation)()
             axis.bar(grouped.index.astype(str), grouped.values)
         elif args.kind == "line":
             pairs = df[[args.x, args.y]].dropna()
+            pairs = pairs.sort_values(args.x)
             axis.plot(pairs[args.x], pairs[args.y])
         elif args.kind == "scatter":
             pairs = df[[args.x, args.y]].dropna()
@@ -289,7 +312,10 @@ def plot_chart(context, x, y=None, kind="bar"):
         axis.set_xlabel(args.x)
         if args.kind != "histogram":
             axis.set_ylabel(args.y)
-        axis.set_title(f"{args.kind.title()} chart")
+        title = f"{args.kind.title()} chart"
+        if args.kind == "bar":
+            title += f" ({args.aggregation})"
+        axis.set_title(title)
         figure.tight_layout()
 
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -318,8 +344,7 @@ def train_model(context, target, task):
         column
         for column in df.columns
         if column != args.target
-        and "date" not in column.lower()
-        and "time" not in column.lower()
+        and not pd.api.types.is_datetime64_any_dtype(df[column])
     ]
     used = df[feature_columns + [args.target]].dropna()
     if len(used) < 4:
@@ -572,6 +597,11 @@ TOOL_SCHEMAS = [
                         "type": "string",
                         "description": "Optional column to group by.",
                     },
+                    "sort_by_value": {
+                        "type": "string",
+                        "enum": ["asc", "desc"],
+                        "description": "Sort grouped results by aggregate value before truncation.",
+                    },
                 },
                 "required": ["column", "operation"],
                 "additionalProperties": False,
@@ -607,6 +637,11 @@ TOOL_SCHEMAS = [
                             "scatter",
                             "histogram",
                         ],
+                    },
+                    "aggregation": {
+                        "type": "string",
+                        "enum": ["sum", "mean", "count"],
+                        "description": "Aggregation used for bar chart values.",
                     },
                 },
                 "required": ["x", "kind"],

@@ -28,6 +28,7 @@ class QueryDataArgs(BaseModel):
     operation: Literal["count", "sum", "mean", "min", "max"]
     filters: list[FilterCondition] | None = None
     group_by: str | None = Field(default=None)
+    sort_by_value: Literal["asc", "desc"] | None = None
 
 
 class GetRowsArgs(BaseModel):
@@ -49,6 +50,7 @@ class PlotChartArgs(BaseModel):
     x: str
     y: str | None = None
     kind: Literal["bar", "line", "scatter", "histogram"]
+    aggregation: Literal["sum", "mean", "count"] = "mean"
 
 
 class TrainModelArgs(BaseModel):
