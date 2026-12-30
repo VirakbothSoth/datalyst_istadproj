@@ -1,4 +1,5 @@
 import config
+import logging
 
 
 def test_environment_value_takes_precedence_over_secret(monkeypatch):
@@ -31,4 +32,16 @@ def test_parse_cors_origins_strips_whitespace_and_trailing_slash():
     assert api._parse_cors_origins(
         " https://app.example.com/ , http://localhost:5173 "
     ) == ["https://app.example.com", "http://localhost:5173"]
+
+
+def test_log_level_configures_root_logger(monkeypatch):
+    root = logging.getLogger()
+    original_level = root.level
+    monkeypatch.setattr(config, "LOG_LEVEL", "WARNING")
+
+    try:
+        config.configure_logging()
+        assert root.level == logging.WARNING
+    finally:
+        root.setLevel(original_level)
 

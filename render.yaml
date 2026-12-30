@@ -12,7 +12,7 @@ services:
       - key: MPLBACKEND
         value: Agg
       - key: PROVIDER_ORDER
-        value: gemini:primary,gemini:fallback,groq
+        value: alpha,alpha:fallback,beta,beta:fallback,gamma,gamma:fallback,groq
       - key: MAX_AGENT_ITERATIONS
         value: "6"
       - key: LOG_LEVEL
@@ -23,11 +23,23 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
-      - key: GEMINI_API_KEY
+      - key: ALPHA_API_KEY
         sync: false
-      - key: GEMINI_MODEL
+      - key: ALPHA_MODEL
         sync: false
-      - key: GEMINI_FALLBACK_MODEL
+      - key: ALPHA_FALLBACK_MODEL
+        sync: false
+      - key: BETA_API_KEY
+        sync: false
+      - key: BETA_MODEL
+        sync: false
+      - key: BETA_FALLBACK_MODEL
+        sync: false
+      - key: GAMMA_API_KEY
+        sync: false
+      - key: GAMMA_MODEL
+        sync: false
+      - key: GAMMA_FALLBACK_MODEL
         sync: false
       - key: GROQ_API_KEY
         sync: false

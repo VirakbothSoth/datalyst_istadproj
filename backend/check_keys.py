@@ -27,7 +27,9 @@ for attempt in attempts:
         print(f"{attempt.provider}:{attempt.model}: OK -> {content.strip()}")
     except Exception as error:
         details = str(error)
-        for api_key in (config.GEMINI_API_KEY, config.GROQ_API_KEY):
+        api_keys = [slot["api_key"] for slot in config.API_KEY_SLOTS]
+        api_keys.append(config.GROQ_API_KEY)
+        for api_key in api_keys:
             if api_key:
                 details = details.replace(api_key, "[REDACTED]")
         print(f"{attempt.provider}:{attempt.model}: FAILED -> {details}")

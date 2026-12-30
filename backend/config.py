@@ -1,4 +1,5 @@
 import os
+import logging
 from pathlib import Path
 
 import streamlit as st
@@ -29,15 +30,29 @@ def _get_setting(name, default=None):
     return _read_secret(name, default)
 
 
-GEMINI_API_KEY = _get_setting("GEMINI_API_KEY")
-GEMINI_MODEL = _get_setting("GEMINI_MODEL")
-GEMINI_FALLBACK_MODEL = _get_setting("GEMINI_FALLBACK_MODEL")
-GEMINI_BASE_URL = _get_setting(
-    "GEMINI_BASE_URL",
+ALPHA_API_KEY = _get_setting("ALPHA_API_KEY")
+ALPHA_MODEL = _get_setting("ALPHA_MODEL")
+ALPHA_FALLBACK_MODEL = _get_setting("ALPHA_FALLBACK_MODEL")
+ALPHA_BASE_URL = _get_setting(
+    "ALPHA_BASE_URL",
     "https://generativelanguage.googleapis.com/v1beta/openai/",
 ) or (
     "https://generativelanguage.googleapis.com/v1beta/openai/"
 )
+BETA_API_KEY = _get_setting("BETA_API_KEY")
+BETA_MODEL = _get_setting("BETA_MODEL")
+BETA_FALLBACK_MODEL = _get_setting("BETA_FALLBACK_MODEL")
+BETA_BASE_URL = _get_setting(
+    "BETA_BASE_URL",
+    "https://generativelanguage.googleapis.com/v1beta/openai/",
+) or "https://generativelanguage.googleapis.com/v1beta/openai/"
+GAMMA_API_KEY = _get_setting("GAMMA_API_KEY")
+GAMMA_MODEL = _get_setting("GAMMA_MODEL")
+GAMMA_FALLBACK_MODEL = _get_setting("GAMMA_FALLBACK_MODEL")
+GAMMA_BASE_URL = _get_setting(
+    "GAMMA_BASE_URL",
+    "https://generativelanguage.googleapis.com/v1beta/openai/",
+) or "https://generativelanguage.googleapis.com/v1beta/openai/"
 GROQ_API_KEY = _get_setting("GROQ_API_KEY")
 GROQ_MODEL = _get_setting("GROQ_MODEL")
 GROQ_BASE_URL = _get_setting(
@@ -48,8 +63,8 @@ GROQ_BASE_URL = _get_setting(
 )
 PROVIDER_ORDER = _get_setting(
     "PROVIDER_ORDER",
-    "gemini:primary,gemini:fallback,groq",
-) or "gemini:primary,gemini:fallback,groq"
+    "alpha,alpha:fallback,beta,beta:fallback,gamma,gamma:fallback,groq",
+) or "alpha,alpha:fallback,beta,beta:fallback,gamma,gamma:fallback,groq"
 DATABASE_URL = _get_setting("DATABASE_URL")
 APP_PASSWORD = _get_setting("APP_PASSWORD")
 CORS_ORIGINS = _get_setting(
@@ -59,3 +74,37 @@ CORS_ORIGINS = _get_setting(
 EMBEDDING_MODEL = _get_setting("EMBEDDING_MODEL")
 MAX_AGENT_ITERATIONS = int(_get_setting("MAX_AGENT_ITERATIONS", "6") or "6")
 LOG_LEVEL = _get_setting("LOG_LEVEL", "INFO") or "INFO"
+
+
+def _api_key_slot(letter):
+    prefix = letter.upper()
+    return {
+        "id": letter.lower(),
+        "name": letter.title(),
+        "api_key": _get_setting(f"{prefix}_API_KEY"),
+        "model": _get_setting(f"{prefix}_MODEL"),
+        "fallback_model": _get_setting(f"{prefix}_FALLBACK_MODEL"),
+        "base_url": _get_setting(
+            f"{prefix}_BASE_URL",
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+        ) or "https://generativelanguage.googleapis.com/v1beta/openai/",
+    }
+
+
+API_KEY_SLOTS = [_api_key_slot(letter) for letter in ("alpha", "beta", "gamma")]
+
+
+def configure_logging():
+    """Apply LOG_LEVEL to the process root logger."""
+    level = getattr(logging, str(LOG_LEVEL).upper(), logging.INFO)
+    if not isinstance(level, int):
+        level = logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logging.getLogger().setLevel(level)
+    return level
+
+
+configure_logging()

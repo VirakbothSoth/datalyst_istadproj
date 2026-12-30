@@ -85,9 +85,9 @@ Requirements:
 - A function call_llm(messages, tools=None) that returns the model's response message.
 - It uses the openai SDK, creating one client with the Gemini key and base URL from
   config.py.
-- The primary model is GEMINI_MODEL and the fallback is GEMINI_FALLBACK_MODEL.
+- Alpha uses ALPHA_MODEL first and ALPHA_FALLBACK_MODEL as its fallback.
 - On a rate-limit error (429) or server error (5xx), wait briefly, retry the primary
-  model once, then fall back to GEMINI_FALLBACK_MODEL. Log each retry and fallback.
+  model once, then fall back to ALPHA_FALLBACK_MODEL. Log each retry and fallback.
 - If both models fail, raise a clear custom exception.
 - It must support tool calling (the tools parameter in the OpenAI chat format).
 - Include a function that tells me which model actually answered, so the UI and

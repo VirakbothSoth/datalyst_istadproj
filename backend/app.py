@@ -125,23 +125,24 @@ df = load_dataframe()
 with st.sidebar:
     st.divider()
     st.subheader("Response model")
-    st.caption("Choose which provider to try first.")
-    gemini_model = (
-        config.GEMINI_MODEL
-        or config.GEMINI_FALLBACK_MODEL
-        or "not configured"
-    )
-    groq_model = config.GROQ_MODEL or "not configured"
+    st.caption("Choose one of the configured API key slots.")
     model_choices = {
-        f"Gemini ({gemini_model})": "gemini",
-        f"Groq ({groq_model})": "groq",
+        f'{slot["name"]} ({slot["model"] or slot["fallback_model"] or "model not configured"})': slot["id"]
+        for slot in config.API_KEY_SLOTS
+        if slot["api_key"]
     }
-    selected_model = st.selectbox(
-        "Preferred model",
-        options=list(model_choices),
-        key="selected_model",
-    )
-    preferred_provider = model_choices[selected_model]
+    if config.GROQ_API_KEY:
+        model_choices[f"Groq ({config.GROQ_MODEL or 'model not configured'})"] = "groq"
+    if model_choices:
+        selected_model = st.selectbox(
+            "Preferred API key",
+            options=list(model_choices),
+            key="selected_model",
+        )
+        preferred_provider = model_choices[selected_model]
+    else:
+        st.caption("Configure an API key in the backend environment to start.")
+        preferred_provider = None
 
 for message in st.session_state.messages:
     show_message(message)

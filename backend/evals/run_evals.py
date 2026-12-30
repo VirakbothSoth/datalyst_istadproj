@@ -96,7 +96,7 @@ def evaluate_case(case, df, provider="auto"):
 def run_evaluation(model=None, limit=None, provider="auto"):
     """Run cases and return summary values for the selected provider order."""
     if model:
-        config.GEMINI_MODEL = model
+        config.ALPHA_MODEL = model
     cases = load_cases()
     if limit is not None:
         cases = cases[:limit]
@@ -120,7 +120,7 @@ def run_evaluation(model=None, limit=None, provider="auto"):
 
     return {
         "provider": provider,
-        "model": model or config.GEMINI_MODEL,
+        "model": model or config.ALPHA_MODEL,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "cases_total": len(load_cases()),
         "cases_run": total,
