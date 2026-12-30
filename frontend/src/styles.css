@@ -2309,10 +2309,29 @@ summary:focus-visible {
   }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 760px) {
   .document-card {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
+  }
+
+  .document-card-copy {
+    width: 100%;
+  }
+
+  .document-title-line {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .document-card h2 {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .document-card-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .document-reference-button {

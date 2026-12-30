@@ -428,8 +428,7 @@ def documents(_token: str = Depends(require_session)):
             "documents": [
                 {
                     **item,
-                    "is_default": item["fingerprint"] in sample_fingerprints
-                    or item["name"] == SAMPLE_DOCUMENT_NAME,
+                    "is_default": item["fingerprint"] in sample_fingerprints,
                 }
                 for item in saved_documents
             ]
