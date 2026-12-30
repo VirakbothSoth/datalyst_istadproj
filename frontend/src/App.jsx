@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowUp, Database, FileText, Plus, Settings, X } from "lucide-react";
+import { ArrowUp, Database, FileText, Menu, Plus, Settings, Trash2, X } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { Button } from "./components/ui";
 import bgImage from "../bg.jpg";
@@ -8,11 +8,11 @@ import bgImage from "../bg.jpg";
 const API_BASE = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 const API = `${API_BASE}/api`;
 
-function resolveChartUrl(chartUrl, token) {
+function resolveChartUrl(chartUrl) {
   const path = chartUrl.startsWith("/api/")
     ? `${API_BASE}${chartUrl}`
     : `${API}${chartUrl.startsWith("/") ? chartUrl : `/${chartUrl}`}`;
-  return `${path}?access_token=${encodeURIComponent(token)}`;
+  return path;
 }
 const suggestions = [
   { label: "Summarize this dataset", prompt: "Give me a quick summary of this dataset." },
@@ -32,6 +32,10 @@ async function api(path, token, options = {}) {
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const response = await fetch(`${API}${path}`, { ...options, headers });
   const payload = response.headers.get("content-type")?.includes("application/json") ? await response.json() : null;
+  if (response.status === 401 && token) {
+    sessionStorage.removeItem("datalyst-token");
+    window.dispatchEvent(new Event("datalyst-session-expired"));
+  }
   if (!response.ok) throw new Error(payload?.detail || "Something went wrong. Please try again.");
   return payload;
 }
@@ -42,8 +46,9 @@ export default function App() {
   const [passwordRequired, setPasswordRequired] = useState(true);
   const [password, setPassword] = useState("");
   const [passwordMask, setPasswordMask] = useState([]);
-  const lastAutoAttempt = useRef("");
+  const [passwordCaret, setPasswordCaret] = useState(0);
   const [dataset, setDataset] = useState(null);
+  const [datasetDocumentId, setDatasetDocumentId] = useState(null);
   const [providers, setProviders] = useState([]);
   const [provider, setProvider] = useState("auto");
   const [messages, setMessages] = useState([]);
@@ -56,6 +61,7 @@ export default function App() {
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [activeConversation, setActiveConversation] = useState(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("datalyst-theme") || "system");
   const [viewMode, setViewMode] = useState("chat");
@@ -70,6 +76,7 @@ export default function App() {
   const [contextPreviewLoading, setContextPreviewLoading] = useState(false);
   const documentInput = useRef(null);
   const bottomRef = useRef(null);
+  const conversationRequest = useRef(0);
 
   useEffect(() => {
     localStorage.setItem("datalyst-theme", theme);
@@ -87,6 +94,7 @@ export default function App() {
     try {
       const result = await api("/datasets/sample", activeToken, { method: "POST", body: JSON.stringify({}) });
       setDataset(result);
+      setDatasetDocumentId(null);
       setMessages([]);
       setActiveConversationId(null);
       setActiveConversation(null);
@@ -109,25 +117,46 @@ export default function App() {
   }
 
   async function selectConversation(conversationId, activeToken = token) {
+    const requestId = ++conversationRequest.current;
     setChatLoading(true);
+    setBusy(false);
     setError("");
     try {
       const result = await api(`/conversations/${conversationId}`, activeToken);
+      if (requestId !== conversationRequest.current) return;
       setActiveConversationId(result.id);
       setActiveConversation(result);
+      if (result.dataset_document_id) {
+        const opened = await api(`/documents/${result.dataset_document_id}/open`, activeToken, { method: "POST" });
+        if (requestId !== conversationRequest.current) return;
+        setDataset(opened.dataset);
+        setDatasetDocumentId(result.dataset_document_id);
+      } else {
+        const sample = await api("/datasets/sample", activeToken, { method: "POST", body: JSON.stringify({}) });
+        if (requestId !== conversationRequest.current) return;
+        setDataset(sample);
+        setDatasetDocumentId(null);
+      }
       setMessages(result.messages.map((message) => ({
         ...message,
         dataset_name: message.dataset_name || result.dataset_name,
       })));
       const lastUserMessage = [...result.messages].reverse().find((message) => message.role === "user");
       setSelectedDocumentIds(lastUserMessage?.document_ids || []);
-    } catch (err) { setError(err.message); }
-    finally { setChatLoading(false); }
+      setSidebarOpen(false);
+    } catch (err) {
+      if (requestId === conversationRequest.current) setError(err.message);
+    } finally {
+      if (requestId === conversationRequest.current) setChatLoading(false);
+    }
   }
 
   function startNewChat() {
+    conversationRequest.current += 1;
     setActiveConversationId(null);
     setActiveConversation(null);
+    setBusy(false);
+    setSidebarOpen(false);
     setMessages([]);
     setSelectedDocumentIds([]);
     setAttachmentOpen(false);
@@ -143,25 +172,43 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    function handleSessionExpired() {
+      setToken(null);
+      setDataset(null);
+      setDatasetDocumentId(null);
+      setMessages([]);
+      setConversations([]);
+      setDocuments([]);
+      setOpenedCsv(null);
+      setSelectedDocumentIds([]);
+      setActiveConversationId(null);
+      setActiveConversation(null);
+      setError("Your session expired. Sign in again.");
+    }
+    window.addEventListener("datalyst-session-expired", handleSessionExpired);
+    return () => window.removeEventListener("datalyst-session-expired", handleSessionExpired);
+  }, []);
+
+  useEffect(() => {
     if (!token) return;
     sessionStorage.setItem("datalyst-token", token);
-    api("/providers", token)
-      .then((data) => setProviders(data.providers))
-      .catch((err) => {
-        sessionStorage.removeItem("datalyst-token");
-        setToken(null);
-        setError(err.message);
-      });
     setChatLoading(true);
-    loadSample(token).then(async () => {
+    Promise.all([
+      refreshConversations(token),
+      refreshDocuments(token),
+      api("/providers", token).then((data) => setProviders(data.providers)),
+    ]).then(async ([history]) => {
       try {
-        const [history] = await Promise.all([
-          refreshConversations(token),
-          refreshDocuments(token),
-        ]);
-        if (history.length > 0) await selectConversation(history[0].id, token);
+        if (history.length > 0) {
+          await selectConversation(history[0].id, token);
+        } else {
+          await loadSample(token);
+        }
       } catch (err) { setError(err.message); }
       finally { setChatLoading(false); }
+    }).catch((err) => {
+      setError(err.message);
+      setChatLoading(false);
     });
   }, [token, loadSample]);
 
@@ -169,35 +216,26 @@ export default function App() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
 
-  async function attemptSignIn(automatic = false) {
+  async function attemptSignIn() {
     if (!password || authBusy) return;
     setAuthBusy(true);
-    if (!automatic) setError("");
+    setError("");
     try {
       const result = await api("/login", null, { method: "POST", body: JSON.stringify({ password }) });
       setToken(result.token);
       setPassword("");
       setPasswordMask([]);
+      setPasswordCaret(0);
     } catch (err) {
-      if (!automatic || !err.message.toLowerCase().includes("password did not match")) setError(err.message);
+      setError(err.message);
     }
     finally { setAuthBusy(false); }
   }
 
   function signIn(event) {
     event.preventDefault();
-    void attemptSignIn(false);
+    void attemptSignIn();
   }
-
-  useEffect(() => {
-    if (!password || password === lastAutoAttempt.current || token) return undefined;
-    const candidate = password;
-    const timer = window.setTimeout(() => {
-      lastAutoAttempt.current = candidate;
-      void attemptSignIn(true);
-    }, 900);
-    return () => window.clearTimeout(timer);
-  }, [password, token]);
 
   async function uploadDocument(file) {
     if (!file || !token) return;
@@ -213,6 +251,7 @@ export default function App() {
       setDocuments((current) => [document, ...current.filter((item) => item.id !== document.id)]);
       if (result.dataset) {
         setDataset(result.dataset);
+        setDatasetDocumentId(document.id);
         setMessages([]);
         setActiveConversationId(null);
         setActiveConversation(null);
@@ -237,6 +276,28 @@ export default function App() {
       setDocumentDiagnostic({ name: result.document.name, ...result.diagnostic });
     } catch (err) { setError(err.message); }
     finally { setDocumentBusy(false); }
+  }
+
+  async function deleteConversation(conversationId) {
+    try {
+      await api(`/conversations/${conversationId}`, token, { method: "DELETE" });
+      setConversations((current) => current.filter((item) => item.id !== conversationId));
+      if (activeConversationId === conversationId) startNewChat();
+    } catch (err) { setError(err.message); }
+  }
+
+  async function deleteDocument(documentId) {
+    try {
+      await api(`/documents/${documentId}`, token, { method: "DELETE" });
+      setDocuments((current) => current.filter((item) => item.id !== documentId));
+      setSelectedDocumentIds((current) => current.filter((id) => id !== documentId));
+      if (openedCsv?.document.id === documentId) setOpenedCsv(null);
+      if (datasetDocumentId === documentId) {
+        setDataset(null);
+        setDatasetDocumentId(null);
+        startNewChat();
+      }
+    } catch (err) { setError(err.message); }
   }
 
   useEffect(() => {
@@ -278,13 +339,18 @@ export default function App() {
   function useOpenedCsvInChat() {
     if (!openedCsv?.dataset) return;
     setDataset(openedCsv.dataset);
+    setDatasetDocumentId(openedCsv.document.id);
     setViewMode("chat");
-    startNewChat();
+    const existing = conversations.find((item) => item.dataset_document_id === openedCsv.document.id);
+    if (existing) void selectConversation(existing.id);
+    else startNewChat();
   }
 
   async function submitQuestion(value = question) {
     const prompt = value.trim();
     if (!prompt || !dataset || busy) return;
+    const responseRequestId = conversationRequest.current;
+    const responseConversationId = activeConversationId;
     const next = [...messages, {
       role: "user",
       content: prompt,
@@ -300,12 +366,17 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({
           dataset_id: dataset.id,
+          dataset_document_id: datasetDocumentId,
           conversation_id: activeConversationId,
           document_ids: selectedDocumentIds,
           question: prompt,
           provider,
         }),
       });
+      if (
+        responseRequestId !== conversationRequest.current ||
+        responseConversationId !== activeConversationId
+      ) return;
       setActiveConversationId(result.conversation_id);
       setActiveConversation((current) => current || {
         id: result.conversation_id,
@@ -314,9 +385,18 @@ export default function App() {
         dataset_fingerprint: result.dataset_fingerprint,
       });
       setMessages([...next, { role: "assistant", content: result.answer, ...result, animate: true }]);
-      try { await refreshConversations(token); } catch (err) { setError(err.message); }
-    } catch (err) { setError(err.message); }
-    finally { setBusy(false); }
+      try {
+        await refreshConversations(token);
+      } catch (err) {
+        if (responseRequestId === conversationRequest.current) setError(err.message);
+      }
+      return result.answer;
+    } catch (err) {
+      if (responseRequestId === conversationRequest.current) setError(err.message);
+    }
+    finally {
+      if (responseRequestId === conversationRequest.current) setBusy(false);
+    }
   }
 
   async function signOut() {
@@ -324,6 +404,7 @@ export default function App() {
     sessionStorage.removeItem("datalyst-token");
     setToken(null);
     setDataset(null);
+    setDatasetDocumentId(null);
     setMessages([]);
     setConversations([]);
     setDocuments([]);
@@ -337,7 +418,10 @@ export default function App() {
   }
 
   const background = { backgroundImage: `url(${bgImage})` };
-  const orderedDocuments = [...documents].sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)));
+  const orderedDocuments = useMemo(
+    () => [...documents].sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default))),
+    [documents],
+  );
   const datasetMatchesConversation =
     selectedDocumentIds.length > 0 ||
     !activeConversation ||
@@ -356,7 +440,7 @@ export default function App() {
           <section className="auth-panel">
             <h1>Ask better questions about your data.</h1>
             <p className="auth-sub">
-              Upload documents and talk to an AI that can understand them.
+              Upload documents and talk to an AI that can understand them. Everyone with the shared workspace password can see and delete all chats and files.
             </p>
             <form className="login-form" onSubmit={signIn}>
               <div className="password-geometry-wrap">
@@ -370,14 +454,31 @@ export default function App() {
                   onChange={(e) => {
                     const nextPassword = e.target.value;
                     setPassword(nextPassword);
+                    setPasswordCaret(e.target.selectionStart ?? nextPassword.length);
                     setPasswordMask((current) => {
                       const shapes = ["●", "▲", "■"];
                       return Array.from(nextPassword, (_character, index) => current[index] || shapes[Math.floor(Math.random() * shapes.length)]);
                     });
                   }}
+                  onClick={(e) => setPasswordCaret(e.currentTarget.selectionStart ?? 0)}
+                  onKeyUp={(e) => setPasswordCaret(e.currentTarget.selectionStart ?? 0)}
+                  onSelect={(e) => setPasswordCaret(e.currentTarget.selectionStart ?? 0)}
                   required
                 />
-                {password && <span className="password-geometry-overlay" aria-hidden="true">{passwordMask.slice(0, password.length).map((shape, index) => <span key={index}>{shape}</span>)}</span>}
+                {password && (
+                  <span
+                    className="password-geometry-overlay"
+                    aria-hidden="true"
+                  >
+                    {passwordCaret === 0 && <i className="password-geometry-caret is-start" />}
+                    {passwordMask.slice(0, password.length).map((shape, index) => (
+                      <span key={index}>
+                        {shape}
+                        {passwordCaret === index + 1 && <i className="password-geometry-caret" />}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </div>
               {error && <p className="form-error" role="alert">{error}</p>}
               <Button className="primary-button login-continue-button" style={{ "--continue-background-image": `url(${bgImage})` }} type="submit" disabled={authBusy}>
@@ -415,7 +516,15 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <aside className="workspace" aria-label="Chat history and settings">
+      {sidebarOpen && (
+        <button
+          className="sidebar-backdrop"
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      <aside className={`workspace ${sidebarOpen ? "is-open" : ""}`} aria-label="Chat history and settings">
         <div className="workspace-top">
           <span className="brand-word">Datalyst</span>
           <div className="workspace-view-switch" role="tablist" aria-label="Workspace view">
@@ -424,7 +533,7 @@ export default function App() {
               role="tab"
               aria-selected={viewMode === "chat"}
               className={viewMode === "chat" ? "is-active" : ""}
-              onClick={() => { setViewMode("chat"); setAttachmentOpen(false); }}
+              onClick={() => { setViewMode("chat"); setAttachmentOpen(false); setSidebarOpen(false); }}
             >
               Chat
             </button>
@@ -433,7 +542,7 @@ export default function App() {
               role="tab"
               aria-selected={viewMode === "documents"}
               className={viewMode === "documents" ? "is-active" : ""}
-              onClick={() => { setViewMode("documents"); setAttachmentOpen(false); }}
+              onClick={() => { setViewMode("documents"); setAttachmentOpen(false); setSidebarOpen(false); }}
             >
               Documents
             </button>
@@ -457,16 +566,20 @@ export default function App() {
               {conversations.length === 0 ? (
                 <p className="empty-history">Saved chats will appear here.</p>
               ) : conversations.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`conversation-item ${item.id === activeConversationId ? "is-active" : ""}`}
-                  onClick={() => selectConversation(item.id)}
-                  title={item.title}
-                >
-                  <span>{item.title}</span>
-                  <small>{item.dataset_name}</small>
-                </button>
+                <div className="conversation-row" key={item.id}>
+                  <button
+                    type="button"
+                    className={`conversation-item ${item.id === activeConversationId ? "is-active" : ""}`}
+                    onClick={() => selectConversation(item.id)}
+                    title={item.title}
+                  >
+                    <span>{item.title}</span>
+                    <small>{item.dataset_name}</small>
+                  </button>
+                  <button className="delete-item-button" type="button" onClick={() => deleteConversation(item.id)} aria-label={`Delete chat ${item.title}`} title="Delete chat">
+                    <Trash2 size={15} aria-hidden="true" />
+                  </button>
+                </div>
               ))}
             </div>
           </section>
@@ -487,6 +600,15 @@ export default function App() {
 
       <main className="main-panel">
         <header className="topbar">
+          <button
+            className="mobile-sidebar-toggle"
+            type="button"
+            aria-label={sidebarOpen ? "Close navigation" : "Open navigation"}
+            aria-expanded={sidebarOpen}
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            {sidebarOpen ? <X size={19} aria-hidden="true" /> : <Menu size={19} aria-hidden="true" />}
+          </button>
           <div className="topbar-title">
             <span className="topbar-kicker">{viewMode === "documents" ? "Library" : activeConversation ? "Chat" : "Dataset"}</span>
             <span className="topbar-name">
@@ -502,7 +624,7 @@ export default function App() {
           ref={documentInput}
           hidden
           type="file"
-          accept=".pdf,.docx,.txt,.md,application/pdf,text/plain,text/markdown"
+          accept=".csv,.pdf,.docx,.txt,.md,text/csv,application/pdf,text/plain,text/markdown"
           onChange={(e) => uploadDocument(e.target.files?.[0])}
         />
         {viewMode === "documents" ? (
@@ -520,6 +642,7 @@ export default function App() {
             onClose={() => setOpenedCsv(null)}
             onUseCsv={useOpenedCsvInChat}
             onReprocess={reprocessDocument}
+            onDelete={deleteDocument}
             onUse={(documentId) => {
               setSelectedDocumentIds((current) => current.includes(documentId) || current.length >= 8 ? current : [...current, documentId]);
               setAttachmentOpen(false);
@@ -530,6 +653,7 @@ export default function App() {
           <>
         <div
           className={`chat-area ${messages.length > 0 || busy || chatLoading ? "has-messages" : ""}`}
+          aria-busy={chatLoading}
         >
           {chatLoading ? (
             <ChatSkeleton />
@@ -553,7 +677,7 @@ export default function App() {
             <div className="message-list">
               {messages.map((message, index) => (
                 <Message
-                  key={`${index}-${message.role}`}
+                  key={`${activeConversationId || "new"}-${index}-${message.role}`}
                   message={message}
                   token={token}
                   documents={documents}
@@ -744,10 +868,11 @@ export default function App() {
                     <option key={item.id} value={item.id}>{item.name}{item.model ? ` · ${item.model}` : ""}</option>
                   ))}
                 </select>
-                <p className="muted-note">Falls back in the configured provider order.</p>
+                <p className="muted-note">Alpha, Beta, and Gamma use server-configured key slots.</p>
               </section>
               <section className="workspace-section privacy-card">
                 <span className="section-label">Privacy</span>
+                <p>Everyone who has the shared workspace password can see and delete every chat and uploaded document. This app does not have separate user accounts.</p>
                 <p>Free-tier Gemini content may be used to improve Google products and may be reviewed by humans. Upload only public or sample files.</p>
               </section>
               <button className="secondary-button" type="button" onClick={signOut}>Sign out</button>
@@ -785,6 +910,7 @@ function DocumentsLibrary({
   onUseCsv,
   onUse,
   onReprocess,
+  onDelete,
 }) {
   const [searchText, setSearchText] = useState("");
   const [search, setSearch] = useState("");
@@ -940,9 +1066,12 @@ function DocumentsLibrary({
                   )}
                 </div>
                 {isCsv ? (
-                  <button className="document-reference-button" type="button" onClick={() => onOpen(document)} disabled={openedCsvLoading}>
-                    {openedCsvLoading ? "Opening..." : "View table"}
-                  </button>
+                  <div className="document-card-actions">
+                    <button className="document-reference-button" type="button" onClick={() => onOpen(document)} disabled={openedCsvLoading}>
+                      {openedCsvLoading ? "Opening..." : "View table"}
+                    </button>
+                    <button className="document-reference-button" type="button" onClick={() => onDelete(document.id)}>Delete</button>
+                  </div>
                 ) : (
                   <div className="document-card-actions">
                     <button
@@ -958,6 +1087,7 @@ function DocumentsLibrary({
                         Refresh PDF text
                       </button>
                     )}
+                    <button className="document-reference-button" type="button" onClick={() => onDelete(document.id)}>Delete</button>
                   </div>
                 )}
               </article>
@@ -995,7 +1125,7 @@ function formatCell(value) {
   return String(value).length > 18 ? `${String(value).slice(0, 17)}…` : String(value);
 }
 
-function Message({ message, token, documents = [], datasetName }) {
+const Message = memo(function Message({ message, token, documents = [], datasetName }) {
   const sourceDocuments = (message.document_ids || []).map((id) => ({
     id,
     name: documents.find((document) => document.id === id)?.name || "Saved document",
@@ -1027,6 +1157,13 @@ function Message({ message, token, documents = [], datasetName }) {
       <div className="assistant-answer">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content || ""}</ReactMarkdown>
       </div>
+      {message.tool_calls?.some((call) => call.result?.chart_url) && (
+        <div className="assistant-charts" aria-label="Charts created from this answer">
+          {message.tool_calls.filter((call) => call.result?.chart_url).map((call, index) => (
+            <ChartImage key={`${call.name}-${index}`} chartUrl={call.result.chart_url} token={token} />
+          ))}
+        </div>
+      )}
       <MessageSources documents={sourceDocuments} datasetName={sourceDataset} label="Sources" />
       {message.tool_calls?.length > 0 && (
         <details className="tool-details">
@@ -1039,13 +1176,6 @@ function Message({ message, token, documents = [], datasetName }) {
               <div className="tool-item" key={`${call.name}-${index}`}>
                 <div className="tool-name">{call.name.replaceAll("_", " ")}</div>
                 <pre>{JSON.stringify({ arguments: call.arguments, result: call.result }, null, 2)}</pre>
-                {call.result?.chart_url && (
-                  <img
-                    className="chart-image"
-                    src={resolveChartUrl(call.result.chart_url, token)}
-                    alt="Chart created from your dataset"
-                  />
-                )}
               </div>
             ))}
           </div>
@@ -1053,6 +1183,45 @@ function Message({ message, token, documents = [], datasetName }) {
       )}
     </article>
   );
+});
+
+function ChartImage({ chartUrl, token }) {
+  const [imageUrl, setImageUrl] = useState("");
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    setImageUrl("");
+    setUnavailable(false);
+    fetch(resolveChartUrl(chartUrl), {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }).then((response) => {
+      if (response.status === 401) {
+        sessionStorage.removeItem("datalyst-token");
+        window.dispatchEvent(new Event("datalyst-session-expired"));
+      }
+      if (!response.ok) throw new Error("Chart unavailable");
+      return response.blob();
+    }).then((blob) => {
+      if (!active) return;
+      objectUrl = URL.createObjectURL(blob);
+      setImageUrl(objectUrl);
+    }).catch(() => {
+      if (active) {
+        setImageUrl("");
+        setUnavailable(true);
+      }
+    });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [chartUrl, token]);
+
+  if (imageUrl) return <img className="chart-image" src={imageUrl} alt="Chart created from your dataset" />;
+  return unavailable ? <p className="chart-unavailable">This chart is no longer available. Run the analysis again to recreate it.</p> : null;
 }
 
 function MessageSources({ documents, datasetName, label }) {

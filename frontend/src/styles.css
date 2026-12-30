@@ -271,9 +271,9 @@ summary:focus-visible {
 .auth-panel h1 {
   margin: 0.625rem 0 0.75rem;
   color: var(--text);
-  font-family: var(--font-heading);
+  font-family: "Source Serif 4", Georgia, serif;
   font-size: clamp(1.75rem, 1.35rem + 1.5vw, 2.35rem);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.18;
   letter-spacing: -0.015em;
 }
@@ -324,14 +324,18 @@ summary:focus-visible {
 }
 
 .password-geometry-input {
+  position: relative;
+  z-index: 1;
   width: 100%;
   font-family: var(--font-mono);
-  letter-spacing: 0.12em;
+  font-size: 1.0625rem;
+  letter-spacing: 0.2em;
 }
 
 .password-geometry-input:not(:placeholder-shown) {
   color: transparent;
-  caret-color: var(--text);
+  background: transparent;
+  caret-color: transparent;
 }
 
 .password-geometry-input::placeholder {
@@ -342,23 +346,42 @@ summary:focus-visible {
 
 .password-geometry-overlay {
   position: absolute;
-  inset: 0 auto 0 0.875rem;
+  z-index: 2;
+  inset: 0 auto 0 calc(0.875rem + 1px);
   display: flex;
   align-items: center;
+  gap: 0.2em;
   overflow: hidden;
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: 0.9375rem;
-  letter-spacing: 0.12em;
+  font-size: 1.0625rem;
+  letter-spacing: 0;
   line-height: 1;
   pointer-events: none;
   white-space: nowrap;
 }
 
 .password-geometry-overlay span {
+  position: relative;
   width: 1ch;
   flex: none;
   text-align: center;
+}
+
+.password-geometry-caret {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 0.2em);
+  width: 2px;
+  height: 1.15em;
+  border-radius: 1px;
+  background: var(--text);
+  transform: translateY(-50%);
+  animation: passwordCaretBlink 1s step-end infinite;
+}
+
+.password-geometry-caret.is-start {
+  left: 0;
 }
 
 .login-form input:focus {
@@ -671,6 +694,36 @@ summary:focus-visible {
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+.conversation-row {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+}
+
+.conversation-row .conversation-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.delete-item-button {
+  display: inline-grid;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.delete-item-button:hover {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .conversation-item:hover,
 .conversation-item.is-active {
   border-color: var(--border);
@@ -895,6 +948,19 @@ summary:focus-visible {
   min-width: 0;
   flex-direction: column;
   gap: 0.125rem;
+}
+
+.mobile-sidebar-toggle {
+  display: none;
+  width: 2.375rem;
+  height: 2.375rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
 }
 
 .topbar-kicker {
@@ -1596,6 +1662,33 @@ summary:focus-visible {
   margin: 1.25rem 0;
 }
 
+.assistant-charts {
+  display: flex;
+  max-width: min(100%, 68rem);
+  flex-direction: column;
+  gap: 0.875rem;
+  margin: 1rem 0 0.75rem;
+}
+
+.assistant-charts .chart-image {
+  display: block;
+  width: min(100%, 56rem);
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.chart-unavailable {
+  width: min(100%, 56rem);
+  margin: 0;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .tool-details {
   max-width: 68ch;
   margin: 0.875rem 0 0;
@@ -1693,10 +1786,12 @@ summary:focus-visible {
 .chat-skeleton {
   width: 100%;
   max-width: 780px;
+  min-height: 100%;
   margin: 0 auto;
   padding: 0.5rem 0 1.5rem;
   display: flex;
   flex-direction: column;
+  gap: 0.25rem;
 }
 
 .skeleton-block {
@@ -1704,6 +1799,7 @@ summary:focus-visible {
   border-radius: 6px;
   background: var(--surface-2);
   animation: skeletonPulse 1.3s ease-in-out infinite;
+  will-change: opacity;
 }
 
 .skeleton-user {
@@ -2099,6 +2195,12 @@ summary:focus-visible {
   }
 }
 
+@keyframes passwordCaretBlink {
+  50% {
+    opacity: 0;
+  }
+}
+
 @keyframes skeletonPulse {
   0%,
   100% {
@@ -2117,8 +2219,37 @@ summary:focus-visible {
 
 @media (max-width: 760px) {
   .workspace {
-    width: 230px;
-    flex-basis: 230px;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(84vw, 290px);
+    height: 100vh;
+    height: 100dvh;
+    flex: none;
+    transform: translateX(-102%);
+    transition: transform 0.2s ease;
+    box-shadow: 1rem 0 2.5rem rgba(0, 0, 0, 0.2);
+  }
+
+  .workspace.is-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 49;
+    border: 0;
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  .mobile-sidebar-toggle {
+    display: inline-grid;
+  }
+
+  .topbar {
+    justify-content: flex-start;
+    gap: 0.625rem;
   }
 
   .documents-library-header {
@@ -2137,11 +2268,6 @@ summary:focus-visible {
 }
 
 @media (max-width: 520px) {
-  .workspace {
-    width: 176px;
-    flex-basis: 176px;
-  }
-
   .document-card {
     align-items: flex-start;
     flex-direction: column;
@@ -2149,6 +2275,16 @@ summary:focus-visible {
 
   .document-reference-button {
     width: 100%;
+  }
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .sidebar-backdrop {
+    display: block;
   }
 }
 
