@@ -1,8 +1,10 @@
 # Datalyst: Data Analyst Agent
 
-Datalyst is a Streamlit app where a user uploads a CSV and asks questions in
-plain English. A Gemini or optional Groq model chooses fixed Python tools to inspect data,
-calculate results, create charts, or train a simple model.
+Datalyst's primary application is a React + Vite frontend backed by a FastAPI
+service in `backend/`. Users can upload CSV and document files, ask questions,
+and use fixed Python tools to inspect data, calculate results, create charts,
+or train a simple model. `backend/app.py` is an older Streamlit interface that
+is still available separately.
 
 The agent loop validates tool arguments and sends tool errors back to the model.
 The app never lets the model write or execute arbitrary Python code.
@@ -23,10 +25,12 @@ Copy-Item backend\.env.example backend\.env
 
 Edit `backend\.env` and add:
 
-- `GEMINI_API_KEY`
-- `GEMINI_MODEL` for the primary model
-- `GEMINI_FALLBACK_MODEL` for the fallback model
+- `ALPHA_API_KEY`, `ALPHA_MODEL`, and optionally `ALPHA_FALLBACK_MODEL`
+- `BETA_API_KEY` and `BETA_MODEL`, plus optional Gamma equivalents
 - Optionally, `GROQ_API_KEY` and `GROQ_MODEL` to enable Groq
+- Configure distinct `ALPHA_API_KEY`, `BETA_API_KEY`, and `GAMMA_API_KEY`
+  values for the three Gemini key slots. Each slot has its own model and can
+  optionally set a fallback model; credentials remain backend-only.
 - A non-empty `APP_PASSWORD` to unlock the app
 
 The model names and base URLs should be current provider values. See
@@ -38,7 +42,26 @@ Check both configured models without using the app:
 venv\Scripts\python.exe backend\check_keys.py
 ```
 
-## Run the app
+## Run the React + FastAPI app
+
+Start the API from the project root:
+
+```powershell
+venv\Scripts\python.exe -m uvicorn backend.api:app --reload
+```
+
+In a second terminal, start the frontend:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Configure `VITE_API_URL` in `frontend/.env` when the API is not available at
+the local Vite proxy address.
+
+## Older Streamlit app
 
 Streamlit UI:
 
@@ -52,14 +75,13 @@ tool-call section.
 
 ## Data privacy
 
+The workspace password is shared. Anyone who has it can see and delete every
+saved chat and uploaded document. The app does not provide separate user
+accounts or per-person data access.
+
 Free-tier Gemini content may be used to improve Google products and may be
 reviewed by humans. Upload only public or sample files. Do not upload
 sensitive, confidential, or personal data.
-
-## React + FastAPI version
-
-A separate React + Tailwind frontend is available in [frontend](frontend/README.md).
-It uses the Python analysis engine and FastAPI API in `backend/`.
 
 ## Run tests
 

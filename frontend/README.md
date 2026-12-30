@@ -65,9 +65,9 @@ Two ways to deploy the split `backend/` + `frontend/` stack:
 
 - `POST /api/login`, `POST /api/logout`
 - `GET /api/providers`
-- `GET /api/conversations`, `GET /api/conversations/{id}`
-- `GET /api/documents`, `POST /api/documents`
+- `GET /api/conversations`, `GET /api/conversations/{id}`, `DELETE /api/conversations/{id}`
+- `GET /api/documents`, `POST /api/documents`, `DELETE /api/documents/{id}`
 - `POST /api/documents/{id}/open`, `GET /api/datasets/{id}/table`
-- `POST /api/datasets/sample`, `POST /api/datasets/upload`
+- `POST /api/datasets/sample`
 - `POST /api/chat` (saves the completed turn and referenced document IDs to Neon)
 - `GET /api/charts/{filename}`
