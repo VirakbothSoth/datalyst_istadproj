@@ -1,11 +1,11 @@
 from evals import run_document_evals
 
 
-def test_document_eval_set_has_30_varied_cases():
+def test_document_eval_set_has_33_varied_cases():
     cases = run_document_evals.load_cases()
     categories = {case["category"] for case in cases}
 
-    assert len(cases) == 30
+    assert len(cases) == 33
     assert {"clean_text", "non_english", "table", "multi_column", "long_text", "malformed", "scan", "rotated"} <= categories
 
 

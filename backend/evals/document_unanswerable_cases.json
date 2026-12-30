@@ -1,7 +1,37 @@
 [
-  {"id":"not-found-payment-method","document_case":"txt-clean-01","question":"Which payment method was used?"},
-  {"id":"not-found-gross-profit","document_case":"docx-table","question":"What was the gross profit margin?"},
-  {"id":"not-found-signer","document_case":"pdf-multipage","question":"Who signed the contract?"},
-  {"id":"not-found-email","document_case":"csv-simple","question":"What is the customer's email address?"},
-  {"id":"not-found-phone","document_case":"txt-lang-es","question":"What is Lucía's phone number?"}
+  {
+    "id": "not-found-payment-method",
+    "document_case": "txt-clean-01",
+    "question": "Which payment method was used?"
+  },
+  {
+    "id": "not-found-gross-profit",
+    "document_case": "docx-table",
+    "question": "What was the gross profit margin?"
+  },
+  {
+    "id": "not-found-signer",
+    "document_case": "pdf-multipage",
+    "question": "Who signed the contract?"
+  },
+  {
+    "id": "not-found-email",
+    "document_case": "csv-simple",
+    "question": "What is the customer's email address?"
+  },
+  {
+    "id": "not-found-phone",
+    "document_case": "txt-lang-es",
+    "question": "What is Luc\u00eda's phone number?"
+  },
+  {
+    "id": "not-found-es-budget",
+    "document_case": "txt-lang-es-paraphrase",
+    "question": "\u00bfCu\u00e1l fue el presupuesto aprobado?"
+  },
+  {
+    "id": "not-found-ja-phone",
+    "document_case": "txt-lang-ja-retrieval",
+    "question": "\u4f50\u85e4\u306e\u96fb\u8a71\u756a\u53f7\u306f\u4f55\u3067\u3059\u304b\uff1f"
+  }
 ]

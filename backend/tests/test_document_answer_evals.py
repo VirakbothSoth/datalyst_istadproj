@@ -6,9 +6,12 @@ from evals import run_document_answer_evals as answer_evals
 def test_answer_eval_includes_answerable_and_unanswerable_cases():
     cases = answer_evals._answer_cases()
 
-    assert len(cases) == 29
-    assert sum(case["expected_not_found"] for case in cases) == 5
+    assert len(cases) == 34
+    assert sum(case["expected_not_found"] for case in cases) == 7
     assert any(case["id"] == "txt-clean-05" for case in cases)
+    assert any(case["id"] == "txt-paraphrase-shipment-time" for case in cases)
+    assert any(case["id"] == "txt-lang-es-paraphrase" for case in cases)
+    assert any(case["id"] == "txt-lang-ja-retrieval" for case in cases)
 
 
 def test_evaluate_case_scores_grounding_and_pdf_citation(monkeypatch):
