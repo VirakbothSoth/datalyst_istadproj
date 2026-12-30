@@ -41,6 +41,8 @@ export default function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem("datalyst-token"));
   const [passwordRequired, setPasswordRequired] = useState(true);
   const [password, setPassword] = useState("");
+  const [passwordMask, setPasswordMask] = useState([]);
+  const lastAutoAttempt = useRef("");
   const [dataset, setDataset] = useState(null);
   const [providers, setProviders] = useState([]);
   const [provider, setProvider] = useState("auto");
@@ -167,17 +169,35 @@ export default function App() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
 
-  async function signIn(event) {
-    event.preventDefault();
+  async function attemptSignIn(automatic = false) {
+    if (!password || authBusy) return;
     setAuthBusy(true);
-    setError("");
+    if (!automatic) setError("");
     try {
       const result = await api("/login", null, { method: "POST", body: JSON.stringify({ password }) });
       setToken(result.token);
       setPassword("");
-    } catch (err) { setError(err.message); }
+      setPasswordMask([]);
+    } catch (err) {
+      if (!automatic || !err.message.toLowerCase().includes("password did not match")) setError(err.message);
+    }
     finally { setAuthBusy(false); }
   }
+
+  function signIn(event) {
+    event.preventDefault();
+    void attemptSignIn(false);
+  }
+
+  useEffect(() => {
+    if (!password || password === lastAutoAttempt.current || token) return undefined;
+    const candidate = password;
+    const timer = window.setTimeout(() => {
+      lastAutoAttempt.current = candidate;
+      void attemptSignIn(true);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [password, token]);
 
   async function uploadDocument(file) {
     if (!file || !token) return;
@@ -339,15 +359,26 @@ export default function App() {
               Upload documents and talk to an AI that can understand them.
             </p>
             <form className="login-form" onSubmit={signIn}>
-              <input
-                id="password"
-                type="password"
-                autoComplete="current-password"
-                placeholder={passwordPlaceholder}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+              <div className="password-geometry-wrap">
+                <input
+                  id="password"
+                  type="password"
+                  className="password-geometry-input"
+                  autoComplete="current-password"
+                  placeholder={passwordPlaceholder}
+                  value={password}
+                  onChange={(e) => {
+                    const nextPassword = e.target.value;
+                    setPassword(nextPassword);
+                    setPasswordMask((current) => {
+                      const shapes = ["●", "▲", "■"];
+                      return Array.from(nextPassword, (_character, index) => current[index] || shapes[Math.floor(Math.random() * shapes.length)]);
+                    });
+                  }}
+                  required
+                />
+                {password && <span className="password-geometry-overlay" aria-hidden="true">{passwordMask.slice(0, password.length).map((shape, index) => <span key={index}>{shape}</span>)}</span>}
+              </div>
               {error && <p className="form-error" role="alert">{error}</p>}
               <Button className="primary-button login-continue-button" style={{ "--continue-background-image": `url(${bgImage})` }} type="submit" disabled={authBusy}>
                 <span>{authBusy ? "Checking..." : "Continue"}</span>

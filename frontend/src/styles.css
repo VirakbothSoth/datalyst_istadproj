@@ -319,6 +319,48 @@ summary:focus-visible {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
+.password-geometry-wrap {
+  position: relative;
+}
+
+.password-geometry-input {
+  width: 100%;
+  font-family: var(--font-mono);
+  letter-spacing: 0.12em;
+}
+
+.password-geometry-input:not(:placeholder-shown) {
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.password-geometry-input::placeholder {
+  color: var(--muted);
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+}
+
+.password-geometry-overlay {
+  position: absolute;
+  inset: 0 auto 0 0.875rem;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.password-geometry-overlay span {
+  width: 1ch;
+  flex: none;
+  text-align: center;
+}
+
 .login-form input:focus {
   border-color: var(--accent);
   background: #0d121a;
