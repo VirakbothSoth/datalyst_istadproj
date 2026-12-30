@@ -79,6 +79,7 @@ export default function App() {
   const [contextPreviewLoading, setContextPreviewLoading] = useState(false);
   const documentInput = useRef(null);
   const bottomRef = useRef(null);
+  const questionInput = useRef(null);
   const conversationRequest = useRef(0);
 
   useEffect(() => {
@@ -218,6 +219,15 @@ export default function App() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
+
+  useEffect(() => {
+    const input = questionInput.current;
+    if (!input) return;
+    input.style.height = "auto";
+    const nextHeight = Math.min(input.scrollHeight, 140);
+    input.style.height = `${nextHeight}px`;
+    input.style.overflowY = input.scrollHeight > 140 ? "auto" : "hidden";
+  }, [question]);
 
   async function attemptSignIn() {
     if (!password || authBusy) return;
@@ -671,6 +681,12 @@ export default function App() {
                 <p>
                   Ask for summaries, trends, specific rows, charts, or a quick prediction model. Answers are computed with fixed analysis tools.
                 </p>
+                {!userApiKey && (
+                  <div className="new-chat-key-reminder">
+                    <span>We recommend using your own Gemini or Groq API key.</span>
+                    <button type="button" onClick={() => setSettingsOpen(true)}>Add a key in Settings</button>
+                  </div>
+                )}
                 <div className="suggestions">
                   {suggestions.map(({ label, prompt }) => (
                     <button key={label} className="suggestion" type="button" onClick={() => submitQuestion(prompt)}>
@@ -762,9 +778,10 @@ export default function App() {
               )}
             </div>
             <textarea
+              ref={questionInput}
               rows="1"
               aria-label={selectedDocumentIds.length ? "Ask a question about selected documents" : "Ask a question about your data"}
-              placeholder={selectedDocumentIds.length ? "Ask a question about the selected documents..." : datasetMatchesConversation ? "Ask a question about your data..." : "Upload the original dataset to continue this chat."}
+              placeholder={selectedDocumentIds.length ? "Ask about selected files..." : datasetMatchesConversation ? "Ask a question about your data..." : "Upload the original dataset to continue this chat."}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {

@@ -1388,6 +1388,32 @@ summary:focus-visible {
   text-wrap: pretty;
 }
 
+.new-chat-key-reminder {
+  width: fit-content;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  margin: 1rem auto 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.new-chat-key-reminder button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-bright);
+  font: inherit;
+  cursor: pointer;
+}
+
 .suggestions {
   display: flex;
   flex-wrap: wrap;
@@ -2107,8 +2133,12 @@ summary:focus-visible {
   display: block;
   flex: 1;
   min-width: 0;
+  width: 100%;
+  height: auto;
   min-block-size: 2.5rem;
   max-height: 140px;
+  overflow-y: hidden;
+  overflow-wrap: anywhere;
   padding: 0.5rem 0.25rem;
   resize: none;
   border: 0;
