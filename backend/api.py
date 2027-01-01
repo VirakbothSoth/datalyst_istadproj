@@ -37,6 +37,7 @@ from chat_store import (  # noqa: E402
     get_conversation,
     get_document_file,
     get_documents,
+    rename_conversation,
     list_conversations,
     save_document,
     save_turn,
@@ -123,6 +124,10 @@ class LoginRequest(BaseModel):
 
 class DatasetRequest(BaseModel):
     name: str = "Sample sales data"
+
+
+class ConversationRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
 
 
 class ChatRequest(BaseModel):
@@ -622,6 +627,24 @@ def remove_conversation(conversation_id: str, _token: str = Depends(require_sess
         status = 404 if "not found" in str(error).lower() else 503
         raise HTTPException(status_code=status, detail=str(error)) from error
     return {"ok": True}
+
+
+@app.patch("/api/conversations/{conversation_id}")
+def update_conversation(
+    conversation_id: str,
+    request: ConversationRenameRequest,
+    _token: str = Depends(require_session),
+):
+    title = request.title.strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="Chat title cannot be blank.")
+    try:
+        updated = rename_conversation(conversation_id, title)
+    except ChatStoreError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    if not updated:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return {"ok": True, "title": title}
 
 
 @app.post("/api/datasets/sample")

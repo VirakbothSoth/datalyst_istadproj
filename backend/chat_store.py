@@ -384,6 +384,22 @@ def delete_conversation(conversation_id: str) -> None:
     _run(remove)
 
 
+def rename_conversation(conversation_id: str, title: str) -> bool:
+    try:
+        parsed_id = UUID(conversation_id)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+    def rename(cursor):
+        cursor.execute(
+            "UPDATE datalyst_conversations SET title = %s WHERE id = %s",
+            (title, parsed_id),
+        )
+        return cursor.rowcount > 0
+
+    return _run(rename)
+
+
 def save_turn(
     *,
     conversation_id: str,
